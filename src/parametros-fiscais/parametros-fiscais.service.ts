@@ -73,11 +73,25 @@ export class ParametrosFiscaisService {
     };
   }
 
+  /** Versões do banco + padrões do código que ainda não foram gravadas (sem id, status PENDENTE). */
   async listar(chave?: string) {
-    return this.prisma.parametroFiscal.findMany({
+    const doBanco = await this.prisma.parametroFiscal.findMany({
       where: chave ? { chave } : {},
       orderBy: [{ chave: 'asc' }, { vigenciaInicio: 'desc' }],
     });
+    const padroes = PARAMETROS_PADRAO.filter((p) => !chave || p.chave === chave)
+      .filter((p) => !doBanco.some((v) => v.chave === p.chave && v.vigenciaInicio.getTime() === new Date(`${p.vigenciaInicio}T00:00:00Z`).getTime()))
+      .map((p) => ({
+        id: null,
+        chave: p.chave,
+        vigenciaInicio: new Date(`${p.vigenciaInicio}T00:00:00Z`),
+        vigenciaFim: null,
+        dados: p.dados,
+        fonte: p.fonte,
+        statusConferencia: 'PENDENTE',
+        origem: 'PADRAO_DO_CODIGO' as const,
+      }));
+    return [...doBanco.map((v) => ({ ...v, origem: 'BANCO' as const })), ...padroes];
   }
 
   /** Cria nova versão e encerra a anterior no dia anterior ao novo início. */
