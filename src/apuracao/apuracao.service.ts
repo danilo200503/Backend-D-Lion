@@ -3,6 +3,8 @@ import { PrismaService } from '../database/prisma.service';
 import { AnthropicService } from '../ai/services/anthropic.service';
 import { IaUsoService } from '../ai/services/ia-uso.service';
 import { CreateApuracaoDto } from './dto/create-apuracao.dto';
+import { RecebimentosAntecipadosService } from '../recebimentos-antecipados/recebimentos-antecipados.service';
+import { calcularAjusteRecebimentosAntecipados } from './utils/recebimentos-antecipados.util';
 import { ParametrosFiscaisService } from '../parametros-fiscais/parametros-fiscais.service';
 import { FaixaSimplesNacional, calcularSimplesNacional, resolverAnexoFatorR } from './utils/simples-nacional.util';
 
@@ -13,6 +15,7 @@ export class ApuracaoService {
     private readonly anthropicService: AnthropicService,
     private readonly iaUsoService: IaUsoService,
     private readonly parametrosFiscais: ParametrosFiscaisService,
+    private readonly recebimentosAntecipados: RecebimentosAntecipadosService,
   ) {}
 
   async calcularECriar(companyId: string, criadoPorId: string, dto: CreateApuracaoDto) {
@@ -46,12 +49,25 @@ export class ApuracaoService {
       dto.competencia,
     );
 
+    // Ajuste opcional da receita do mês por recebimentos antecipados de clientes
+    let ajusteAdiantamentos: ReturnType<typeof calcularAjusteRecebimentosAntecipados> | undefined;
+    if (dto.ajustarRecebimentosAntecipados) {
+      const recebimentos = await this.recebimentosAntecipados.listarParaApuracao(companyId, dto.clienteId);
+      ajusteAdiantamentos = calcularAjusteRecebimentosAntecipados({
+        competencia: dto.competencia,
+        regime: dto.regimeReconhecimento ?? 'COMPETENCIA',
+        receitaInformada: dto.receitaBrutaPeriodo,
+        recebimentos,
+      });
+    }
+    const receitaDoMes = ajusteAdiantamentos?.receitaAjustada ?? dto.receitaBrutaPeriodo;
+
     let resultado: ReturnType<typeof calcularSimplesNacional>;
     try {
       resultado = calcularSimplesNacional({
         anexo: fatorR.anexoEfetivo,
         receitaBrutaUltimos12Meses: dto.receitaBrutaUltimos12Meses,
-        receitaBrutaDoMes: dto.receitaBrutaPeriodo,
+        receitaBrutaDoMes: receitaDoMes,
         faixas: tabela.dados.faixas,
         limiteAnual: tabela.dados.limiteAnual,
       });
@@ -75,6 +91,7 @@ export class ApuracaoService {
           anexoAplicado: fatorR.anexoEfetivo,
           fatorR: fatorR.aplicado ? { valor: fatorR.fatorR, folhaSalarios12Meses: dto.folhaSalarios12Meses } : undefined,
           receitaBrutaUltimos12Meses: dto.receitaBrutaUltimos12Meses,
+          recebimentosAntecipados: ajusteAdiantamentos,
           aliquotaEfetivaPercentual: resultado.aliquotaEfetiva,
           faixaUtilizada: resultado.faixaUtilizada,
           memoriaDeCalculo: {

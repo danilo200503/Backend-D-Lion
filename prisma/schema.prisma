@@ -31,6 +31,8 @@ model Company {
   apuracoes           Apuracao[]
   planosTributarios   PlanoTributario[]
 
+  recebimentosAntecipados RecebimentoAntecipado[]
+
   @@map("companies")
 }
 
@@ -199,6 +201,7 @@ model Cliente {
   apuracoes           Apuracao[]
   lancamentosFiscais  LancamentoFiscal[]
   planosTributarios   PlanoTributario[]
+  recebimentosAntecipados RecebimentoAntecipado[]
 
   @@map("clientes")
 }
@@ -318,4 +321,29 @@ model ParametroFiscal {
   @@unique([chave, vigenciaInicio])
   @@index([chave])
   @@map("parametros_fiscais")
+}
+
+
+/// Valores recebidos de clientes antes da prestação do serviço / entrega (adiantamentos).
+/// Servem de base para ajustar a receita do mês na apuração, conforme o regime de reconhecimento.
+model RecebimentoAntecipado {
+  id                       String   @id @default(uuid())
+  companyId                String
+  clienteId                String?
+  criadoPorId              String
+  descricao                String
+  valor                    Float
+  dataRecebimento          DateTime
+  /// Competência (AAAA-MM) em que a receita será reconhecida (entrega/faturamento previstos)
+  competenciaReconhecimento String
+  status                   String   @default("A_RECONHECER") // A_RECONHECER | RECONHECIDO | CANCELADO
+  observacoes              String?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  company Company  @relation(fields: [companyId], references: [id])
+  cliente Cliente? @relation(fields: [clienteId], references: [id])
+
+  @@index([companyId, competenciaReconhecimento])
+  @@map("recebimentos_antecipados")
 }

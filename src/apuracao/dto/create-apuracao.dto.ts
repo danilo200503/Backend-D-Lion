@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsIn, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Matches, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Matches, Min } from 'class-validator';
 
 export const REGIMES_TRIBUTARIOS = ['SIMPLES_NACIONAL', 'LUCRO_PRESUMIDO', 'LUCRO_REAL'] as const;
 
@@ -34,6 +34,16 @@ export class CreateApuracaoDto {
   @IsNumber()
   @Min(0)
   folhaSalarios12Meses?: number;
+
+  @ApiProperty({ required: false, description: 'Ajusta a receita do mês pelos recebimentos antecipados cadastrados (Simples Nacional)' })
+  @IsOptional()
+  @IsBoolean()
+  ajustarRecebimentosAntecipados?: boolean;
+
+  @ApiProperty({ required: false, enum: ['COMPETENCIA', 'CAIXA'], description: 'Regime de reconhecimento da receita (padrão: COMPETENCIA)' })
+  @IsOptional()
+  @IsIn(['COMPETENCIA', 'CAIXA'])
+  regimeReconhecimento?: 'COMPETENCIA' | 'CAIXA';
 
   @ApiProperty({ example: 45000, description: 'Receita bruta do mês da competência' })
   @IsNumber()
