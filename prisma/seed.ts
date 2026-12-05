@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PARAMETROS_PADRAO } from '../src/parametros-fiscais/parametros-fiscais.defaults';
 
@@ -86,7 +86,7 @@ async function seedParametrosFiscais(): Promise<void> {
     await prisma.parametroFiscal.upsert({
       where: { chave_vigenciaInicio: { chave: p.chave, vigenciaInicio } },
       update: {},
-      create: { chave: p.chave, vigenciaInicio, dados: p.dados as object, fonte: p.fonte },
+      create: { chave: p.chave, vigenciaInicio, dados: p.dados as unknown as Prisma.InputJsonObject, fonte: p.fonte },
     });
   }
 }

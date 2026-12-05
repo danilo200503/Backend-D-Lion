@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
+import { Prisma } from '@prisma/client';
 import { PARAMETROS_PADRAO } from './parametros-fiscais.defaults';
 import { CriarParametroFiscalDto } from './dto/criar-parametro-fiscal.dto';
 
@@ -121,7 +122,7 @@ export class ParametrosFiscaisService {
         data: {
           chave: dto.chave,
           vigenciaInicio: inicio,
-          dados: dto.dados as object,
+          dados: dto.dados as unknown as Prisma.InputJsonObject,
           fonte: dto.fonte,
           statusConferencia: 'PENDENTE',
         },
