@@ -32,6 +32,9 @@ model Company {
   planosTributarios   PlanoTributario[]
 
   recebimentosAntecipados RecebimentoAntecipado[]
+  perfisFiscais           PerfilFiscalEmpresa[]
+  configuracaoEmissor     ConfiguracaoEmissor?
+  notasRascunho           NotaRascunho[]
 
   @@map("companies")
 }
@@ -202,6 +205,7 @@ model Cliente {
   lancamentosFiscais  LancamentoFiscal[]
   planosTributarios   PlanoTributario[]
   recebimentosAntecipados RecebimentoAntecipado[]
+  perfilFiscal            PerfilFiscalEmpresa?
 
   @@map("clientes")
 }
@@ -346,4 +350,127 @@ model RecebimentoAntecipado {
 
   @@index([companyId, competenciaReconhecimento])
   @@map("recebimentos_antecipados")
+}
+
+
+/// Parametrização fiscal da empresa emissora (usada na pré-emissão e validação de notas).
+model ConfiguracaoEmissor {
+  id                 String   @id @default(uuid())
+  companyId          String   @unique
+  razaoSocial        String
+  cnpj               String
+  inscricaoEstadual  String?
+  inscricaoMunicipal String?
+  regimeTributario   String   // SIMPLES_NACIONAL | LUCRO_PRESUMIDO | LUCRO_REAL
+  cnae               String?
+  uf                 String
+  municipio          String
+  serie              String   @default("1")
+  ambiente           String   @default("HOMOLOGACAO") // HOMOLOGACAO | PRODUCAO (informativo; sem emissão oficial)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@map("configuracoes_emissor")
+}
+
+/// Rascunho (espelho) de nota fiscal, SEM validade fiscal. Serve para conferir a nota antes de emitir.
+model NotaRascunho {
+  id                    String   @id @default(uuid())
+  companyId             String
+  criadoPorId           String
+  clienteId             String?
+  tipo                  String   // NFE | NFSE
+  naturezaOperacao      String
+  dataEmissao           DateTime
+  ufDestino             String?
+  destinatarioNome      String
+  destinatarioDocumento String?
+  itens                 Json
+  totalNota             Float
+  status                String   @default("RASCUNHO") // RASCUNHO | PRONTA | ATENCAO | CORRIGIR
+  scoreValidacao        Int?
+  resultadoValidacao    Json?
+  analiseIA             String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@index([companyId, createdAt])
+  @@map("notas_rascunho")
+}
+
+
+/// Parametrização fiscal completa de uma empresa (cliente do escritório).
+/// Alimenta o pré-preenchimento da apuração; os campos marcados como informativos
+/// serão usados pelos motores de Lucro Presumido/Real quando forem implementados.
+model PerfilFiscalEmpresa {
+  id        String @id @default(uuid())
+  companyId String
+  clienteId String @unique
+
+  // Identificação
+  razaoSocial        String?
+  nomeFantasia       String?
+  cnpj               String?
+  naturezaJuridica   String?
+  porte              String?   // MEI | ME | EPP | DEMAIS
+  dataAbertura       String?   // AAAA-MM-DD
+  inscricaoEstadual  String?
+  inscricaoMunicipal String?
+
+  // Endereço
+  cep         String?
+  logradouro  String?
+  numero      String?
+  complemento String?
+  bairro      String?
+  municipio   String?
+  uf          String?
+
+  // Atividade
+  tipoAtividade       String?   // COMERCIO | INDUSTRIA | SERVICOS | SERVICOS_HOSPITALARES | TRANSPORTE_CARGAS | TRANSPORTE_PASSAGEIROS | MISTA
+  cnaePrincipal       String?
+  cnaesSecundarios    String[]  @default([])
+  descricaoAtividade  String?
+
+  // Regime e apuração
+  regimeTributario        String?  // SIMPLES_NACIONAL | LUCRO_PRESUMIDO | LUCRO_REAL
+  anexoSimples            String?  // I | II | III | IV | V
+  optanteSimplesDesde     String?  // AAAA-MM-DD
+  optanteSimplesHibrido   Boolean  @default(false)
+  periodicidadeApuracao   String?  // MENSAL | TRIMESTRAL
+  regimeReconhecimento    String?  // COMPETENCIA | CAIXA
+  ajustaRecebimentosAntecipados Boolean @default(false)
+
+  // Tributos (informativos para os próximos motores)
+  contribuinteIcms     Boolean @default(false)
+  contribuinteIss      Boolean @default(false)
+  aliquotaIssPercentual Float?
+  retemIss             Boolean @default(false)
+  substituicaoTributaria Boolean @default(false)
+  pisCofinsRegime      String? // CUMULATIVO | NAO_CUMULATIVO
+  desoneracaoFolha     Boolean @default(false)
+
+  // Folha
+  numeroFuncionarios Int?
+  folhaMensalMedia   Float?
+  aliquotaRatPercentual Float?
+
+  // Contador responsável
+  contadorNome  String?
+  contadorCrc   String?
+  contadorEmail String?
+
+  observacoes String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id])
+  cliente Cliente @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("perfis_fiscais_empresa")
 }
