@@ -22,6 +22,7 @@ function linha(l: LinhaCalculoTributo, casasFinal: number) {
     baseFinal: f(l.baseFinal, CASAS_INTERMEDIARIAS),
     aliquotaNominal: f(l.aliquotaNominal, 4),
     redutor: redutor(l.redutor),
+    redutoresAdicionais: (l.redutoresAdicionais ?? []).map((r) => redutor(r)),
     aliquotaEfetiva: f(l.aliquotaEfetiva, CASAS_INTERMEDIARIAS),
     valorIntermediario: f(l.valorIntermediario, CASAS_INTERMEDIARIAS),
     valorCalculado: f(l.valorCalculado, casasFinal),
@@ -41,6 +42,8 @@ function item(i: MemoriaItem, casasFinal: number) {
     outrasDespesasRateadas: f(i.outrasDespesasRateadas, casasFinal),
     valorTotalItem: f(i.valorTotalItem, casasFinal),
     linhas: i.linhas.map((l) => linha(l, casasFinal)),
+    marcadores: i.marcadores,
+    destinacao: i.destinacao,
     elegivelCashback: i.elegivelCashback,
     alertas: i.alertas,
   };
