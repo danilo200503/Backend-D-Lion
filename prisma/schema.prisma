@@ -367,6 +367,7 @@ model ConfiguracaoEmissor {
   uf                 String
   municipio          String
   serie              String   @default("1")
+  contribuinteIbsCbs Boolean  @default(false) // reforma tributária: emissor deve informar IBS/CBS nas notas
   ambiente           String   @default("HOMOLOGACAO") // HOMOLOGACAO | PRODUCAO (informativo; sem emissão oficial)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
@@ -454,6 +455,12 @@ model PerfilFiscalEmpresa {
   substituicaoTributaria Boolean @default(false)
   pisCofinsRegime      String? // CUMULATIVO | NAO_CUMULATIVO
   desoneracaoFolha     Boolean @default(false)
+
+  // Reforma tributária (IBS/CBS) — referência; valores PENDENTES de conferência por contador
+  contribuinteIbsCbs     Boolean @default(false)
+  regimeIbsCbs           String? // REGULAR | SIMPLES_NO_DAS | SIMPLES_POR_FORA
+  aliquotaCbsPercentual  Float?
+  aliquotaIbsPercentual  Float?
 
   // Folha
   numeroFuncionarios Int?

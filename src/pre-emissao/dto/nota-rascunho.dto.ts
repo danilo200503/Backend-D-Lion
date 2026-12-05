@@ -13,6 +13,8 @@ export class ItemNotaDto {
   @ApiProperty() @IsNumber() valorTotal: number;
   @ApiProperty({ required: false }) @IsOptional() @IsNumber() aliquotaIcms?: number;
   @ApiProperty({ required: false }) @IsOptional() @IsNumber() aliquotaIss?: number;
+  @ApiProperty({ required: false, description: 'Alíquota de CBS (%) — reforma tributária' }) @IsOptional() @IsNumber() @Min(0) aliquotaCbs?: number;
+  @ApiProperty({ required: false, description: 'Alíquota de IBS (%) — reforma tributária' }) @IsOptional() @IsNumber() @Min(0) aliquotaIbs?: number;
 }
 
 export class SalvarNotaRascunhoDto {

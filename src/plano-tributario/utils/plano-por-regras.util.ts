@@ -26,6 +26,9 @@ export function montarPlanoPorRegras(nomeEmpresa: string, sim: ResultadoSimulaca
   } else l.push('Não foi possível indicar um regime com os dados informados.');
   l.push('');
 
+  if (sim.ibsCbs) {
+    l.push('## Reforma tributária (IBS/CBS) — informativo', `- Estimativa anual sobre a receita: ${brl(sim.ibsCbs.valorEstimadoAnual)} (CBS ${sim.ibsCbs.cbsPercentual}% + IBS ${sim.ibsCbs.ibsPercentual}%).`, ...sim.ibsCbs.observacoes.map((o) => `- ${o}`), '');
+  }
   if (sim.oportunidades.length) l.push('## Oportunidades a avaliar', ...sim.oportunidades.map((o) => `- ${o}`), '');
   if (sim.alertas.length || avisosDados.length) l.push('## Pontos de atenção', ...[...sim.alertas, ...avisosDados].map((a) => `- ${a}`), '');
   if (sim.hipoteses.length) l.push('## Hipóteses usadas (não vieram de dados reais)', ...sim.hipoteses.map((h) => `- ${h}`), '');

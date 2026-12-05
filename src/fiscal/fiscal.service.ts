@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { readFile } from 'fs/promises';
+import { readFile, unlink } from 'fs/promises';
 import { PrismaService } from '../database/prisma.service';
 import { DadosNfeExtraidos, extrairDadosNfe } from './utils/nfe-xml-parser';
 import { extrairDadosCsv } from './utils/nfe-csv-parser';
@@ -12,7 +12,7 @@ export class FiscalService {
   constructor(private readonly prisma: PrismaService) {}
 
   async processarUpload(companyId: string, uploadedById: string, file: Express.Multer.File, clienteId?: string) {
-    const clienteValido = await this.validarCliente(companyId, clienteId);
+    const clienteValido = await this.validarCliente(companyId, clienteId, file);
     try {
       const conteudo = await readFile(file.path, 'utf-8');
       const listaDeDados = extrairDadosNfe(conteudo);
@@ -84,7 +84,7 @@ export class FiscalService {
 
   /** Importa notas de um CSV (uma linha por item ou uma linha por nota). Linhas problemáticas viram avisos. */
   async processarCsv(companyId: string, uploadedById: string, file: Express.Multer.File, clienteId?: string) {
-    const clienteValido = await this.validarCliente(companyId, clienteId);
+    const clienteValido = await this.validarCliente(companyId, clienteId, file);
     const conteudo = await readFile(file.path, 'utf-8');
     let resultado;
     try {
@@ -109,10 +109,12 @@ export class FiscalService {
   }
 
   /** Garante que o cliente escolhido no envio pertence à empresa do usuário. */
-  private async validarCliente(companyId: string, clienteId?: string): Promise<string | undefined> {
-    if (!clienteId) return undefined;
-    const cliente = await this.prisma.cliente.findFirst({ where: { id: clienteId, companyId }, select: { id: true } });
-    if (!cliente) throw new BadRequestException('A empresa selecionada não foi encontrada.');
+  private async validarCliente(companyId: string, clienteId: string | undefined, file: Express.Multer.File): Promise<string> {
+    const cliente = clienteId ? await this.prisma.cliente.findFirst({ where: { id: clienteId, companyId }, select: { id: true } }) : null;
+    if (!cliente) {
+      await unlink(file.path).catch(() => undefined); // não deixa arquivo órfão no disco
+      throw new BadRequestException(clienteId ? 'A empresa selecionada não foi encontrada.' : 'Selecione a empresa a que o arquivo se refere antes de enviar.');
+    }
     return cliente.id;
   }
 
@@ -176,11 +178,32 @@ export class FiscalService {
     });
   }
 
-    async listarHistoricoAnalises(companyId: string) {
-    return this.prisma.fiscalAnalysis.findMany({
+  async listarHistoricoAnalises(companyId: string) {
+    const analises = await this.prisma.fiscalAnalysis.findMany({
       where: { companyId },
       orderBy: { createdAt: 'desc' },
       include: { document: true },
     });
+    // Enriquece o documento de cada análise com a empresa identificada (para filtrar por empresa).
+    const documentos = await this.enriquecer(companyId, analises.map((a) => a.document));
+    return analises.map((a, i) => ({ ...a, document: documentos[i] }));
+  }
+
+  /** Exclui o documento, suas análises e, se nenhum outro documento usa o mesmo arquivo, o arquivo enviado. */
+  async excluir(companyId: string, id: string): Promise<void> {
+    const doc = await this.prisma.fiscalDocument.findFirst({ where: { id, companyId } });
+    if (!doc) throw new NotFoundException('Documento fiscal não encontrado.');
+
+    await this.prisma.$transaction([
+      // Lançamentos continuam existindo, só perdem o vínculo com o documento excluído.
+      this.prisma.lancamentoFiscal.updateMany({ where: { documentoFiscalId: id }, data: { documentoFiscalId: null } }),
+      this.prisma.fiscalAnalysis.deleteMany({ where: { documentId: id } }),
+      this.prisma.fiscalDocument.delete({ where: { id } }),
+    ]);
+
+    const aindaUsado = await this.prisma.fiscalDocument.count({ where: { caminhoArquivo: doc.caminhoArquivo } });
+    if (aindaUsado === 0) {
+      await unlink(doc.caminhoArquivo).catch((e) => this.logger.warn(`Arquivo não removido (${doc.caminhoArquivo}): ${e?.message ?? e}`));
+    }
   }
 }

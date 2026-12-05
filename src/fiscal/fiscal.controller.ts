@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Post,
@@ -111,5 +112,15 @@ export class FiscalController {
     const usuario = await this.usersService.findById(currentUser.id);
     const documento = await this.fiscalService.buscarPorId(usuario.companyId, id);
     return buildResponse(documento as unknown as FiscalDocumentResponseDto, 'Documento fiscal obtido com sucesso.');
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: 'Exclui um documento fiscal enviado (XML/CSV), suas análises e o arquivo' })
+  @ApiResponse({ status: 200, description: 'Documento excluído.' })
+  @ApiResponse({ status: 404, description: 'Documento não encontrado.' })
+  async excluir(@CurrentUser() currentUser: AuthenticatedUser, @Param('id') id: string): Promise<ControllerResponse<null>> {
+    const usuario = await this.usersService.findById(currentUser.id);
+    await this.fiscalService.excluir(usuario.companyId, id);
+    return buildResponse(null, 'Documento excluído com sucesso.');
   }
 }

@@ -22,6 +22,8 @@ export interface EmissorEntrada {
   municipio: string;
   inscricaoEstadual?: string | null;
   inscricaoMunicipal?: string | null;
+  /** Quando verdadeiro, a conferência exige/avisa sobre IBS e CBS nos itens (reforma tributária). */
+  contribuinteIbsCbs?: boolean;
 }
 
 export interface ItemNotaEntrada {
@@ -37,6 +39,8 @@ export interface ItemNotaEntrada {
   valorTotal: number;
   aliquotaIcms?: number;
   aliquotaIss?: number;
+  aliquotaCbs?: number;
+  aliquotaIbs?: number;
 }
 
 export interface NotaEntrada {
@@ -104,6 +108,18 @@ export function validarNota(emissor: EmissorEntrada, nota: NotaEntrada, hoje: Da
     const c = (campo: string) => `itens[${i + 1}].${campo}`;
     const rotulo = `Item ${i + 1}`;
     soma += item.valorTotal;
+
+    // Reforma tributária (IBS/CBS). 2026 é ano de teste; valores de referência PENDENTES de conferência.
+    if (emissor.contribuinteIbsCbs) {
+      const faltaCbs = item.aliquotaCbs === undefined || item.aliquotaCbs === null;
+      const faltaIbs = item.aliquotaIbs === undefined || item.aliquotaIbs === null;
+      if (faltaCbs || faltaIbs) {
+        alerta('IBS_CBS_AUSENTE', c('aliquotaCbs'), `${rotulo}: IBS/CBS não informados. A empresa está marcada como contribuinte de IBS/CBS; confira com o contador os campos exigidos no período de transição.`);
+      }
+      for (const [nome, v] of [['CBS', item.aliquotaCbs], ['IBS', item.aliquotaIbs]] as const) {
+        if (v !== undefined && v !== null && (v < 0 || v > 100)) erro('IBS_CBS_ALIQ', c(nome === 'CBS' ? 'aliquotaCbs' : 'aliquotaIbs'), `${rotulo}: alíquota de ${nome} fora do intervalo de 0 a 100%.`);
+      }
+    }
 
     if (!item.descricao?.trim()) erro('ITEM_DESC', c('descricao'), `${rotulo}: informe a descrição.`);
     if (!(item.quantidade > 0)) erro('ITEM_QTD', c('quantidade'), `${rotulo}: a quantidade deve ser maior que zero.`);

@@ -92,7 +92,7 @@ Resultado das regras automáticas: ${JSON.stringify(nota.resultadoValidacao)}`;
   }
 
   private paraEmissor(e: NonNullable<Awaited<ReturnType<PreEmissaoService['obterEmissor']>>>): EmissorEntrada {
-    return { cnpj: e.cnpj, regimeTributario: e.regimeTributario as RegimeEmissor, uf: e.uf, municipio: e.municipio, inscricaoEstadual: e.inscricaoEstadual, inscricaoMunicipal: e.inscricaoMunicipal };
+    return { cnpj: e.cnpj, regimeTributario: e.regimeTributario as RegimeEmissor, uf: e.uf, municipio: e.municipio, inscricaoEstadual: e.inscricaoEstadual, inscricaoMunicipal: e.inscricaoMunicipal, contribuinteIbsCbs: e.contribuinteIbsCbs };
   }
 
   private paraEntrada(n: Awaited<ReturnType<PreEmissaoService['buscar']>>): NotaEntrada {
