@@ -2,7 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Length, Matches, Max, MaxLength, Min } from 'class-validator';
 
-export const PORTES = ['MEI', 'ME', 'EPP', 'DEMAIS'] as const;
+export const PORTES = ['MEI', 'ME', 'EPP', 'MEDIO', 'GRANDE'] as const;
 export const TIPOS_ATIVIDADE = ['COMERCIO', 'INDUSTRIA', 'SERVICOS', 'SERVICOS_HOSPITALARES', 'TRANSPORTE_CARGAS', 'TRANSPORTE_PASSAGEIROS', 'MISTA'] as const;
 export const REGIMES = ['SIMPLES_NACIONAL', 'LUCRO_PRESUMIDO', 'LUCRO_REAL'] as const;
 export const ANEXOS = ['I', 'II', 'III', 'IV', 'V'] as const;
@@ -37,6 +37,10 @@ export class SalvarPerfilFiscalDto {
   @ApiPropertyOptional({ enum: ANEXOS }) @IsOptional() @Transform(vazioParaUndefined) @IsIn(ANEXOS as unknown as string[]) anexoSimples?: string;
   @ApiPropertyOptional() @IsOptional() @Transform(vazioParaUndefined) @Matches(DATA, { message: 'Data de opção no formato AAAA-MM-DD.' }) optanteSimplesDesde?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() optanteSimplesHibrido?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() contribuinteIbsCbs?: boolean;
+  @ApiPropertyOptional({ enum: ['REGULAR', 'SIMPLES_NO_DAS', 'SIMPLES_POR_FORA'] }) @IsOptional() @Transform(vazioParaUndefined) @IsIn(['REGULAR', 'SIMPLES_NO_DAS', 'SIMPLES_POR_FORA']) regimeIbsCbs?: string;
+  @ApiPropertyOptional() @IsOptional() @Transform(vazioParaUndefined) @IsNumber() @Min(0) @Max(100) aliquotaCbsPercentual?: number;
+  @ApiPropertyOptional() @IsOptional() @Transform(vazioParaUndefined) @IsNumber() @Min(0) @Max(100) aliquotaIbsPercentual?: number;
   @ApiPropertyOptional({ enum: ['MENSAL', 'TRIMESTRAL'] }) @IsOptional() @Transform(vazioParaUndefined) @IsIn(['MENSAL', 'TRIMESTRAL']) periodicidadeApuracao?: string;
   @ApiPropertyOptional({ enum: ['COMPETENCIA', 'CAIXA'] }) @IsOptional() @Transform(vazioParaUndefined) @IsIn(['COMPETENCIA', 'CAIXA']) regimeReconhecimento?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() ajustaRecebimentosAntecipados?: boolean;

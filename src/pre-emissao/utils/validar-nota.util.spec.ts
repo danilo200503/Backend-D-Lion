@@ -78,3 +78,19 @@ describe('validarNota', () => {
     expect(validarNota({ ...emissorSimples, cnpj: '11222333000100' }, notaOk(), hoje).problemas.map((x) => x.codigo)).toContain('EMISSOR_CNPJ');
   });
 });
+
+describe('validarNota — IBS/CBS', () => {
+  const emissor = { cnpj: '11222333000181', regimeTributario: 'LUCRO_PRESUMIDO' as const, uf: 'BA', municipio: 'Salvador', inscricaoEstadual: '1', inscricaoMunicipal: '1', contribuinteIbsCbs: true };
+  const nota = { tipo: 'NFSE' as const, naturezaOperacao: 'Serviço', dataEmissao: '2026-01-10', destinatarioNome: 'X', destinatarioDocumento: '52998224725', totalNota: 100,
+    itens: [{ descricao: 'Consulta', codigo: '4.01', quantidade: 1, valorUnitario: 100, valorTotal: 100, aliquotaIss: 3 }] };
+  it('avisa quando faltam IBS/CBS e a empresa é contribuinte', () => {
+    const r = validarNota(emissor, nota, new Date('2026-02-01'));
+    expect(r.problemas.some((p) => p.codigo === 'IBS_CBS_AUSENTE')).toBe(true);
+  });
+  it('não avisa se informados ou se a empresa não é contribuinte', () => {
+    const ok = validarNota(emissor, { ...nota, itens: [{ ...nota.itens[0], aliquotaCbs: 0.9, aliquotaIbs: 0.1 }] }, new Date('2026-02-01'));
+    expect(ok.problemas.some((p) => p.codigo.startsWith('IBS_CBS'))).toBe(false);
+    const nao = validarNota({ ...emissor, contribuinteIbsCbs: false }, nota, new Date('2026-02-01'));
+    expect(nao.problemas.some((p) => p.codigo.startsWith('IBS_CBS'))).toBe(false);
+  });
+});

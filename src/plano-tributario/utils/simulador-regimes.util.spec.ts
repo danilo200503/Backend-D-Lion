@@ -45,3 +45,13 @@ describe('montarPlanoPorRegras', () => {
     expect(t).toContain('Sem parametrização');
   });
 });
+
+describe('IBS/CBS informativo', () => {
+  it('só aparece para contribuinte e não altera os totais', () => {
+    const base = simularRegimes({ tipoAtividade: 'SERVICOS', receitaAnual: 1_000_000 });
+    const com = simularRegimes({ tipoAtividade: 'SERVICOS', receitaAnual: 1_000_000, contribuinteIbsCbs: true });
+    expect(base.ibsCbs).toBeNull();
+    expect(com.ibsCbs?.valorEstimadoAnual).toBeCloseTo(10000, 2);
+    expect(com.cenarios.map((c) => c.totalAnual)).toEqual(base.cenarios.map((c) => c.totalAnual));
+  });
+});

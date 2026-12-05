@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsIn, IsNotEmpty, IsOptional, IsString, Length } from 'class-validator';
+import { IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, Length } from 'class-validator';
 
 export const REGIMES_EMISSOR = ['SIMPLES_NACIONAL', 'LUCRO_PRESUMIDO', 'LUCRO_REAL'] as const;
 
@@ -12,5 +12,6 @@ export class SalvarEmissorDto {
   @ApiProperty({ required: false }) @IsOptional() @IsString() cnae?: string;
   @ApiProperty({ example: 'SP' }) @IsString() @Length(2, 2, { message: 'Informe a UF com 2 letras.' }) uf: string;
   @ApiProperty() @IsString() @IsNotEmpty({ message: 'Informe o município.' }) municipio: string;
+  @ApiProperty({ required: false, description: 'Reforma tributária: exigir conferência de IBS/CBS nas notas' }) @IsOptional() @IsBoolean() contribuinteIbsCbs?: boolean;
   @ApiProperty({ required: false, example: '1' }) @IsOptional() @IsString() serie?: string;
 }

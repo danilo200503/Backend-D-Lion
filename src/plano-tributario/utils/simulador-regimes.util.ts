@@ -22,6 +22,10 @@ export interface EntradaSimulacao {
   issPercentual?: number;
   issInformado?: boolean;
   regimeAtual?: string | null;
+  /** Reforma tributária: parâmetros do perfil da empresa (opcionais). */
+  contribuinteIbsCbs?: boolean;
+  aliquotaCbsPercentual?: number;
+  aliquotaIbsPercentual?: number;
 }
 
 export interface TributoSimulado {
@@ -39,7 +43,16 @@ export interface CenarioRegime {
   observacoes: string[];
 }
 
+export interface EstimativaIbsCbs {
+  cbsPercentual: number;
+  ibsPercentual: number;
+  valorEstimadoAnual: number;
+  observacoes: string[];
+}
+
 export interface ResultadoSimulacao {
+  /** Estimativa INFORMATIVA da reforma tributária; não entra no total dos cenários. */
+  ibsCbs: EstimativaIbsCbs | null;
   cenarios: CenarioRegime[];
   melhorRegime: RegimeSimulado | null;
   economiaAnualFrenteAoAtual: number | null;
@@ -157,7 +170,7 @@ export function simularRegimes(e: EntradaSimulacao): ResultadoSimulacao {
   const oportunidades: string[] = [];
 
   if (!(e.receitaAnual > 0)) {
-    return { cenarios: [], melhorRegime: null, economiaAnualFrenteAoAtual: null, premissas, hipoteses, status: 'PENDENTE_CONFERENCIA', oportunidades,
+    return { ibsCbs: null, cenarios: [], melhorRegime: null, economiaAnualFrenteAoAtual: null, premissas, hipoteses, status: 'PENDENTE_CONFERENCIA', oportunidades,
       alertas: ['Receita anual não informada: informe a receita para simular os regimes.'] };
   }
 
@@ -187,5 +200,21 @@ export function simularRegimes(e: EntradaSimulacao): ResultadoSimulacao {
   if (melhor && atual && melhor.regime !== atual.regime && economia! > 0) {
     oportunidades.push(`Na simulação, ${melhor.regime.replace('_', ' ')} teria carga menor que o regime atual em cerca de R$ ${economia!.toLocaleString('pt-BR')} por ano — validar antes de qualquer mudança.`);
   }
-  return { cenarios, melhorRegime: melhor?.regime ?? null, economiaAnualFrenteAoAtual: economia, premissas, hipoteses, alertas, oportunidades, status: 'PENDENTE_CONFERENCIA' };
+  let ibsCbs: EstimativaIbsCbs | null = null;
+  if (e.contribuinteIbsCbs) {
+    const cbs = e.aliquotaCbsPercentual ?? 0.9;
+    const ibs = e.aliquotaIbsPercentual ?? 0.1;
+    ibsCbs = {
+      cbsPercentual: cbs,
+      ibsPercentual: ibs,
+      valorEstimadoAnual: r2(e.receitaAnual * ((cbs + ibs) / 100)),
+      observacoes: [
+        'Estimativa informativa sobre a receita; não foi somada aos cenários acima.',
+        'Alíquotas padrão de referência do período de teste (CBS 0,9% e IBS 0,1%), PENDENTES de conferência. Confirme com o contador se há compensação com PIS/COFINS ou dispensa no período.',
+        'Cronograma da reforma (EC 132/2023 e LC 214/2025) a confirmar: CBS substitui PIS/COFINS e IBS substitui ICMS/ISS gradualmente até 2033.',
+      ],
+    };
+    if (e.aliquotaCbsPercentual === undefined || e.aliquotaIbsPercentual === undefined) hipoteses.push('Alíquotas de IBS/CBS não informadas no perfil: usadas as de referência do período de teste (HIPÓTESE).');
+  }
+  return { ibsCbs, cenarios, melhorRegime: melhor?.regime ?? null, economiaAnualFrenteAoAtual: economia, premissas, hipoteses, alertas, oportunidades, status: 'PENDENTE_CONFERENCIA' };
 }

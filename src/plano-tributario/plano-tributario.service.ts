@@ -63,6 +63,9 @@ export class PlanoTributarioService {
       issPercentual: perfil?.aliquotaIssPercentual ?? undefined,
       issInformado: perfil?.aliquotaIssPercentual != null,
       regimeAtual: perfil?.regimeTributario ?? cliente.regimeTributario,
+      contribuinteIbsCbs: perfil?.contribuinteIbsCbs ?? false,
+      aliquotaCbsPercentual: perfil?.aliquotaCbsPercentual ?? undefined,
+      aliquotaIbsPercentual: perfil?.aliquotaIbsPercentual ?? undefined,
     });
 
     const avisosDados: string[] = [];
