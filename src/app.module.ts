@@ -20,6 +20,7 @@ import { ParametrosFiscaisModule } from './parametros-fiscais/parametros-fiscais
 import { PreEmissaoModule } from './pre-emissao/pre-emissao.module';
 import { ParametrizacaoModule } from './parametrizacao/parametrizacao.module';
 import { PlanoTributarioModule } from './plano-tributario/plano-tributario.module';
+import { TaxEngineModule } from './tax-engine/tax-engine.module';
 
 
 @Module({
@@ -40,6 +41,7 @@ import { PlanoTributarioModule } from './plano-tributario/plano-tributario.modul
     LancamentosModule,
     ApuracaoModule,
     PlanoTributarioModule,
+    TaxEngineModule,
     ParametrosFiscaisModule,
     RecebimentosAntecipadosModule,
     PreEmissaoModule,
