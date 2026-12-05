@@ -124,7 +124,7 @@ export function extrairDadosCsv(conteudo: string): ResultadoCsv {
   }
 
   const avisos: string[] = [];
-  const grupos = new Map<string, { linha: string[][]; n: number[] }>();
+  const grupos = new Map<string, string[][]>();
   linhas.slice(1).forEach((l, i) => {
     const n = i + 2; // número da linha no arquivo (cabeçalho = 1)
     const g = (c: string) => (indice[c] !== undefined ? (l[indice[c]] ?? '').trim() : '');
@@ -135,23 +135,21 @@ export function extrairDadosCsv(conteudo: string): ResultadoCsv {
       return;
     }
     const k = chave || `${so(g('emitenteCnpj'))}|${g('serie')}|${numero}`;
-    const grupo = grupos.get(k) ?? { linha: [], n: [] };
-    grupo.linha.push(l as unknown as string[][]);
-    grupo.n.push(n);
+    const grupo = grupos.get(k) ?? [];
+    grupo.push(l);
     grupos.set(k, grupo);
   });
 
   const notas: DadosNfeExtraidos[] = [];
-  for (const grupo of grupos.values()) {
-    const linhasNota = grupo.linha as unknown as string[][];
-    const primeiraLinha = linhasNota[0] as unknown as string[];
+  for (const linhasNota of grupos.values()) {
+    const primeiraLinha = linhasNota[0];
     const g = (l: string[], c: string) => (indice[c] !== undefined ? (l[indice[c]] ?? '').trim() : '');
     const alertas: string[] = ['Nota importada de CSV: os dados refletem apenas o que foi informado na planilha.'];
 
     const itens: ItemFiscalExtraido[] = [];
     const soma = { icms: 0, pis: 0, cofins: 0, ipi: 0, iss: 0 };
     let somaItens = 0;
-    for (const l of linhasNota as unknown as string[][]) {
+    for (const l of linhasNota) {
       const descricao = g(l, 'itemDescricao');
       const vProd = lerNumero(g(l, 'itemValor'));
       if (!descricao && vProd === undefined && !g(l, 'ncm') && !g(l, 'cfop')) continue;
