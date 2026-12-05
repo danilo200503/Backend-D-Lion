@@ -1,42 +1,78 @@
+import {
+  LIMIAR_FATOR_R,
+  LIMITE_SIMPLES_ANUAL,
+  TABELAS_SIMPLES_PADRAO,
+} from '../../parametros-fiscais/parametros-fiscais.defaults';
+
 export interface FaixaSimplesNacional {
   ate: number;
   aliquotaNominal: number;
   parcelaDeduzir: number;
 }
 
-export const TABELA_ANEXO_I_COMERCIO: FaixaSimplesNacional[] = [
-  { ate: 180000, aliquotaNominal: 0.04, parcelaDeduzir: 0 },
-  { ate: 360000, aliquotaNominal: 0.073, parcelaDeduzir: 5940 },
-  { ate: 720000, aliquotaNominal: 0.095, parcelaDeduzir: 13860 },
-  { ate: 1800000, aliquotaNominal: 0.107, parcelaDeduzir: 22500 },
-  { ate: 3600000, aliquotaNominal: 0.143, parcelaDeduzir: 87300 },
-  { ate: 4800000, aliquotaNominal: 0.19, parcelaDeduzir: 378000 },
-];
+export type AnexoSimples = 'I' | 'II' | 'III' | 'IV' | 'V';
 
-export const TABELA_ANEXO_III_SERVICOS: FaixaSimplesNacional[] = [
-  { ate: 180000, aliquotaNominal: 0.06, parcelaDeduzir: 0 },
-  { ate: 360000, aliquotaNominal: 0.112, parcelaDeduzir: 9360 },
-  { ate: 720000, aliquotaNominal: 0.135, parcelaDeduzir: 17640 },
-  { ate: 1800000, aliquotaNominal: 0.16, parcelaDeduzir: 35640 },
-  { ate: 3600000, aliquotaNominal: 0.21, parcelaDeduzir: 125640 },
-  { ate: 4800000, aliquotaNominal: 0.33, parcelaDeduzir: 648000 },
-];
+// Mantidos por compatibilidade com código existente; a fonte única agora é parametros-fiscais.defaults.
+export const TABELA_ANEXO_I_COMERCIO: FaixaSimplesNacional[] = TABELAS_SIMPLES_PADRAO.I;
+export const TABELA_ANEXO_III_SERVICOS: FaixaSimplesNacional[] = TABELAS_SIMPLES_PADRAO.III;
+
+export interface ResultadoFatorR {
+  anexoEfetivo: AnexoSimples;
+  fatorR?: number;
+  aplicado: boolean;
+}
+
+/**
+ * Fator R: atividades do Anexo V migram para o Anexo III quando a folha de salários
+ * (12 meses) dividida pela RBT12 é >= ao limiar (28% por padrão).
+ * Sem a folha informada, mantém o anexo pedido.
+ */
+export function resolverAnexoFatorR(params: {
+  anexo: AnexoSimples;
+  receitaBrutaUltimos12Meses: number;
+  folhaSalarios12Meses?: number;
+  limiar?: number;
+}): ResultadoFatorR {
+  if (params.anexo !== 'V' || params.folhaSalarios12Meses === undefined || params.receitaBrutaUltimos12Meses <= 0) {
+    return { anexoEfetivo: params.anexo, aplicado: false };
+  }
+  const fatorR = params.folhaSalarios12Meses / params.receitaBrutaUltimos12Meses;
+  const limiar = params.limiar ?? LIMIAR_FATOR_R;
+  return { anexoEfetivo: fatorR >= limiar ? 'III' : 'V', fatorR: Number(fatorR.toFixed(6)), aplicado: true };
+}
+
+export interface ResultadoSimples {
+  aliquotaEfetiva: number;
+  valorDevido: number;
+  faixaUtilizada: number;
+  aliquotaNominal: number;
+  parcelaDeduzir: number;
+}
 
 export function calcularSimplesNacional(params: {
-  anexo: 'I' | 'III';
+  anexo: AnexoSimples;
   receitaBrutaUltimos12Meses: number;
   receitaBrutaDoMes: number;
-}): { aliquotaEfetiva: number; valorDevido: number; faixaUtilizada: number } {
-  const tabela = params.anexo === 'I' ? TABELA_ANEXO_I_COMERCIO : TABELA_ANEXO_III_SERVICOS;
+  /** Tabela vigente na competência (vinda dos parâmetros); sem ela usa o padrão do código. */
+  faixas?: FaixaSimplesNacional[];
+  limiteAnual?: number;
+}): ResultadoSimples {
+  const tabela = params.faixas ?? TABELAS_SIMPLES_PADRAO[params.anexo];
+  const limite = params.limiteAnual ?? LIMITE_SIMPLES_ANUAL;
 
-  if (params.receitaBrutaUltimos12Meses > 4800000) {
+  if (params.receitaBrutaUltimos12Meses <= 0) {
+    throw new Error('A receita bruta dos últimos 12 meses (RBT12) deve ser maior que zero.');
+  }
+
+  if (params.receitaBrutaUltimos12Meses > limite) {
     throw new Error(
-      'Receita bruta dos últimos 12 meses excede o limite do Simples Nacional (R$ 4.800.000,00). Esta empresa deve ser tributada em outro regime.',
+      `Receita bruta dos últimos 12 meses excede o limite do Simples Nacional (R$ ${limite.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}). Esta empresa deve ser tributada em outro regime.`,
     );
   }
 
   const indiceFaixa = tabela.findIndex((faixa) => params.receitaBrutaUltimos12Meses <= faixa.ate);
-  const faixa = tabela[indiceFaixa === -1 ? tabela.length - 1 : indiceFaixa];
+  const indice = indiceFaixa === -1 ? tabela.length - 1 : indiceFaixa;
+  const faixa = tabela[indice];
 
   const aliquotaEfetiva =
     (params.receitaBrutaUltimos12Meses * faixa.aliquotaNominal - faixa.parcelaDeduzir) /
@@ -48,6 +84,8 @@ export function calcularSimplesNacional(params: {
   return {
     aliquotaEfetiva: Number((aliquotaEfetivaFinal * 100).toFixed(4)),
     valorDevido: Number(valorDevido.toFixed(2)),
-    faixaUtilizada: indiceFaixa === -1 ? tabela.length : indiceFaixa + 1,
+    faixaUtilizada: indice + 1,
+    aliquotaNominal: faixa.aliquotaNominal,
+    parcelaDeduzir: faixa.parcelaDeduzir,
   };
 }

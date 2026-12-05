@@ -3,7 +3,10 @@ import { PrismaService } from '../database/prisma.service';
 import { AnthropicService } from '../ai/services/anthropic.service';
 import { IaUsoService } from '../ai/services/ia-uso.service';
 import { CreateApuracaoDto } from './dto/create-apuracao.dto';
-import { calcularSimplesNacional } from './utils/simples-nacional.util';
+import { RecebimentosAntecipadosService } from '../recebimentos-antecipados/recebimentos-antecipados.service';
+import { calcularAjusteRecebimentosAntecipados } from './utils/recebimentos-antecipados.util';
+import { ParametrosFiscaisService } from '../parametros-fiscais/parametros-fiscais.service';
+import { FaixaSimplesNacional, calcularSimplesNacional, resolverAnexoFatorR } from './utils/simples-nacional.util';
 
 @Injectable()
 export class ApuracaoService {
@@ -11,6 +14,8 @@ export class ApuracaoService {
     private readonly prisma: PrismaService,
     private readonly anthropicService: AnthropicService,
     private readonly iaUsoService: IaUsoService,
+    private readonly parametrosFiscais: ParametrosFiscaisService,
+    private readonly recebimentosAntecipados: RecebimentosAntecipadosService,
   ) {}
 
   async calcularECriar(companyId: string, criadoPorId: string, dto: CreateApuracaoDto) {
@@ -23,18 +28,52 @@ export class ApuracaoService {
 
   private async calcularSimples(companyId: string, criadoPorId: string, dto: CreateApuracaoDto) {
     if (!dto.anexoSimples) {
-      throw new BadRequestException('Informe o anexo do Simples Nacional (I - Comércio ou III - Serviços).');
+      throw new BadRequestException('Informe o anexo do Simples Nacional (I a V).');
     }
 
     if (!dto.receitaBrutaUltimos12Meses) {
       throw new BadRequestException('Informe a receita bruta acumulada dos últimos 12 meses (RBT12).');
     }
 
-    const resultado = calcularSimplesNacional({
+    const fatorR = resolverAnexoFatorR({
       anexo: dto.anexoSimples,
       receitaBrutaUltimos12Meses: dto.receitaBrutaUltimos12Meses,
-      receitaBrutaDoMes: dto.receitaBrutaPeriodo,
+      folhaSalarios12Meses: dto.folhaSalarios12Meses,
+      limiar: (
+        await this.parametrosFiscais.obterVigente<{ limiar: number }>('SIMPLES_FATOR_R', dto.competencia)
+      ).dados.limiar,
     });
+
+    const tabela = await this.parametrosFiscais.obterVigente<{ faixas: FaixaSimplesNacional[]; limiteAnual: number }>(
+      `SIMPLES_ANEXO_${fatorR.anexoEfetivo}`,
+      dto.competencia,
+    );
+
+    // Ajuste opcional da receita do mês por recebimentos antecipados de clientes
+    let ajusteAdiantamentos: ReturnType<typeof calcularAjusteRecebimentosAntecipados> | undefined;
+    if (dto.ajustarRecebimentosAntecipados) {
+      const recebimentos = await this.recebimentosAntecipados.listarParaApuracao(companyId, dto.clienteId);
+      ajusteAdiantamentos = calcularAjusteRecebimentosAntecipados({
+        competencia: dto.competencia,
+        regime: dto.regimeReconhecimento ?? 'COMPETENCIA',
+        receitaInformada: dto.receitaBrutaPeriodo,
+        recebimentos,
+      });
+    }
+    const receitaDoMes = ajusteAdiantamentos?.receitaAjustada ?? dto.receitaBrutaPeriodo;
+
+    let resultado: ReturnType<typeof calcularSimplesNacional>;
+    try {
+      resultado = calcularSimplesNacional({
+        anexo: fatorR.anexoEfetivo,
+        receitaBrutaUltimos12Meses: dto.receitaBrutaUltimos12Meses,
+        receitaBrutaDoMes: receitaDoMes,
+        faixas: tabela.dados.faixas,
+        limiteAnual: tabela.dados.limiteAnual,
+      });
+    } catch (erro) {
+      throw new BadRequestException((erro as Error).message);
+    }
 
     return this.prisma.apuracao.create({
       data: {
@@ -49,9 +88,23 @@ export class ApuracaoService {
         valorApurado: resultado.valorDevido,
         detalhamento: {
           anexo: dto.anexoSimples,
+          anexoAplicado: fatorR.anexoEfetivo,
+          fatorR: fatorR.aplicado ? { valor: fatorR.fatorR, folhaSalarios12Meses: dto.folhaSalarios12Meses } : undefined,
           receitaBrutaUltimos12Meses: dto.receitaBrutaUltimos12Meses,
+          recebimentosAntecipados: ajusteAdiantamentos,
           aliquotaEfetivaPercentual: resultado.aliquotaEfetiva,
           faixaUtilizada: resultado.faixaUtilizada,
+          memoriaDeCalculo: {
+            formula: 'aliquotaEfetiva = (RBT12 × aliquotaNominal − parcelaDeduzir) ÷ RBT12; valor = aliquotaEfetiva × receitaDoMes',
+            aliquotaNominal: resultado.aliquotaNominal,
+            parcelaDeduzir: resultado.parcelaDeduzir,
+            tabela: {
+              fonte: tabela.fonte,
+              vigenciaInicio: tabela.vigenciaInicio,
+              origem: tabela.origem,
+              statusConferencia: tabela.statusConferencia,
+            },
+          },
           metodologia:
             'Cálculo baseado na tabela oficial do Simples Nacional (LC 123/2006, alterada pela LC 155/2016). Valores de referência — confirme sempre no PGDAS-D oficial antes de recolher.',
         },

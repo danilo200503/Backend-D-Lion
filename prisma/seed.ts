@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { PARAMETROS_PADRAO } from '../src/parametros-fiscais/parametros-fiscais.defaults';
 
 const prisma = new PrismaClient();
 
@@ -78,10 +79,23 @@ async function seedAdminUser(companyId: string): Promise<void> {
   }
 }
 
+/** Cria as tabelas padrão sem sobrescrever versões já existentes ou conferidas. */
+async function seedParametrosFiscais(): Promise<void> {
+  for (const p of PARAMETROS_PADRAO) {
+    const vigenciaInicio = new Date(`${p.vigenciaInicio}T00:00:00Z`);
+    await prisma.parametroFiscal.upsert({
+      where: { chave_vigenciaInicio: { chave: p.chave, vigenciaInicio } },
+      update: {},
+      create: { chave: p.chave, vigenciaInicio, dados: p.dados as object, fonte: p.fonte },
+    });
+  }
+}
+
 async function main(): Promise<void> {
   await seedRoles();
   const empresa = await seedCompany();
   await seedAdminUser(empresa.id);
+  await seedParametrosFiscais();
   
   console.log('Seed executado com sucesso.');
 }

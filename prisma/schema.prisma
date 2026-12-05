@@ -31,6 +31,8 @@ model Company {
   apuracoes           Apuracao[]
   planosTributarios   PlanoTributario[]
 
+  recebimentosAntecipados RecebimentoAntecipado[]
+
   @@map("companies")
 }
 
@@ -186,11 +188,20 @@ model Cliente {
   criadoEm  DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  // Cadastro fiscal (todos opcionais para não quebrar clientes já existentes)
+  regimeTributario     String?  // SIMPLES_NACIONAL | LUCRO_PRESUMIDO | LUCRO_REAL
+  cnae                 String?
+  anexoSimples         String?  // I | II | III | IV | V
+  uf                   String?
+  municipio            String?
+  optanteSimplesHibrido Boolean @default(false)
+
   company    Company    @relation(fields: [companyId], references: [id])
   cobrancas  Cobranca[]
   apuracoes           Apuracao[]
   lancamentosFiscais  LancamentoFiscal[]
   planosTributarios   PlanoTributario[]
+  recebimentosAntecipados RecebimentoAntecipado[]
 
   @@map("clientes")
 }
@@ -289,4 +300,50 @@ model PlanoTributario {
   cliente   Cliente @relation(fields: [clienteId], references: [id])
 
   @@map("planos_tributarios")
+}
+
+
+/// Tabelas fiscais versionadas por vigência (Simples, fator R, e futuramente
+/// Presumido, CST/CFOP, reforma IBS/CBS). Dados globais, não pertencem a uma empresa.
+model ParametroFiscal {
+  id               String    @id @default(uuid())
+  chave            String    // ex.: SIMPLES_ANEXO_I, SIMPLES_FATOR_R
+  vigenciaInicio   DateTime
+  vigenciaFim      DateTime?
+  dados            Json
+  fonte            String    // norma ou documento de origem
+  /// PENDENTE = ainda não conferido por contador; CONFERIDO = validado por quem consta em conferidoPor
+  statusConferencia String   @default("PENDENTE")
+  conferidoPor     String?
+  conferidoEm      DateTime?
+  criadoEm         DateTime  @default(now())
+
+  @@unique([chave, vigenciaInicio])
+  @@index([chave])
+  @@map("parametros_fiscais")
+}
+
+
+/// Valores recebidos de clientes antes da prestação do serviço / entrega (adiantamentos).
+/// Servem de base para ajustar a receita do mês na apuração, conforme o regime de reconhecimento.
+model RecebimentoAntecipado {
+  id                       String   @id @default(uuid())
+  companyId                String
+  clienteId                String?
+  criadoPorId              String
+  descricao                String
+  valor                    Float
+  dataRecebimento          DateTime
+  /// Competência (AAAA-MM) em que a receita será reconhecida (entrega/faturamento previstos)
+  competenciaReconhecimento String
+  status                   String   @default("A_RECONHECER") // A_RECONHECER | RECONHECIDO | CANCELADO
+  observacoes              String?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  company Company  @relation(fields: [companyId], references: [id])
+  cliente Cliente? @relation(fields: [clienteId], references: [id])
+
+  @@index([companyId, competenciaReconhecimento])
+  @@map("recebimentos_antecipados")
 }
