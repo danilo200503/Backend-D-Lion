@@ -124,6 +124,7 @@ model FiscalDocument {
   alertas        Json?
   recomendacoes  Json?
   mensagemErro   String?
+  clienteId      String? // empresa (cliente) escolhida manualmente no envio; opcional
   scoreFiscal    Int?
   classificacao  String? 
   createdAt      DateTime @default(now())
