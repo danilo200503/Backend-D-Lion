@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   Param,
@@ -42,13 +43,14 @@ export class FiscalController {
   async uploadXml(
     @CurrentUser() currentUser: AuthenticatedUser,
     @UploadedFile() file: Express.Multer.File,
+    @Body('clienteId') clienteId?: string,
   ): Promise<ControllerResponse<FiscalDocumentResponseDto[]>> {
     if (!file) {
       throw new BadRequestException('Nenhum arquivo XML foi enviado. Utilize o campo "arquivo".');
     }
 
     const usuario = await this.usersService.findById(currentUser.id);
-    const documentos = await this.fiscalService.processarUpload(usuario.companyId, usuario.id, file);
+    const documentos = await this.fiscalService.processarUpload(usuario.companyId, usuario.id, file, clienteId || undefined);
 
     const mensagem =
       documentos.length > 1
@@ -67,12 +69,13 @@ export class FiscalController {
   async uploadCsv(
     @CurrentUser() currentUser: AuthenticatedUser,
     @UploadedFile() file: Express.Multer.File,
+    @Body('clienteId') clienteId?: string,
   ): Promise<ControllerResponse<unknown>> {
     if (!file) {
       throw new BadRequestException('Nenhum arquivo CSV foi enviado. Utilize o campo "arquivo".');
     }
     const usuario = await this.usersService.findById(currentUser.id);
-    const resultado = await this.fiscalService.processarCsv(usuario.companyId, usuario.id, file);
+    const resultado = await this.fiscalService.processarCsv(usuario.companyId, usuario.id, file, clienteId || undefined);
     const n = resultado.documentos.length;
     return buildResponse(resultado, `${n} nota${n === 1 ? '' : 's'} importada${n === 1 ? '' : 's'} do CSV.`);
   }

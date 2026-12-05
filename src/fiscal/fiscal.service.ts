@@ -3,6 +3,7 @@ import { readFile } from 'fs/promises';
 import { PrismaService } from '../database/prisma.service';
 import { DadosNfeExtraidos, extrairDadosNfe } from './utils/nfe-xml-parser';
 import { extrairDadosCsv } from './utils/nfe-csv-parser';
+import { identificarEmpresa, sugerirCadastro } from './utils/identificar-empresa.util';
 
 @Injectable()
 export class FiscalService {
@@ -10,7 +11,8 @@ export class FiscalService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async processarUpload(companyId: string, uploadedById: string, file: Express.Multer.File) {
+  async processarUpload(companyId: string, uploadedById: string, file: Express.Multer.File, clienteId?: string) {
+    const clienteValido = await this.validarCliente(companyId, clienteId);
     try {
       const conteudo = await readFile(file.path, 'utf-8');
       const listaDeDados = extrairDadosNfe(conteudo);
@@ -20,12 +22,12 @@ export class FiscalService {
         const nomeArquivo =
           listaDeDados.length > 1 ? `${file.originalname} (nota ${indice + 1} de ${listaDeDados.length})` : file.originalname;
 
-        const documento = await this.criarDocumento(companyId, uploadedById, nomeArquivo, file.path, dados);
+        const documento = await this.criarDocumento(companyId, uploadedById, nomeArquivo, file.path, dados, clienteValido);
 
         documentos.push(documento);
       }
 
-      return documentos;
+      return this.enriquecer(companyId, documentos);
     } catch (error) {
       const mensagem = error instanceof Error ? error.message : 'Falha desconhecida ao processar o XML.';
       this.logger.warn(`Falha ao processar XML fiscal ${file.originalname}: ${mensagem}`);
@@ -38,16 +40,17 @@ export class FiscalService {
           caminhoArquivo: file.path,
           status: 'ERRO',
           mensagemErro: mensagem,
+          clienteId: clienteValido,
           erros: [mensagem] as unknown as object,
         },
       });
 
-      return [documento];
+      return this.enriquecer(companyId, [documento]);
     }
   }
 
 
-  private criarDocumento(companyId: string, uploadedById: string, nomeArquivo: string, caminhoArquivo: string, dados: DadosNfeExtraidos) {
+  private criarDocumento(companyId: string, uploadedById: string, nomeArquivo: string, caminhoArquivo: string, dados: DadosNfeExtraidos, clienteId?: string) {
     return this.prisma.fiscalDocument.create({
       data: {
         companyId,
@@ -55,6 +58,7 @@ export class FiscalService {
         nomeArquivo,
         caminhoArquivo,
         status: 'CONCLUIDO',
+        clienteId,
         tipoDocumento: dados.tipoDocumento,
         empresa: dados.empresa,
         cnpj: dados.cnpj,
@@ -79,7 +83,8 @@ export class FiscalService {
   }
 
   /** Importa notas de um CSV (uma linha por item ou uma linha por nota). Linhas problemáticas viram avisos. */
-  async processarCsv(companyId: string, uploadedById: string, file: Express.Multer.File) {
+  async processarCsv(companyId: string, uploadedById: string, file: Express.Multer.File, clienteId?: string) {
+    const clienteValido = await this.validarCliente(companyId, clienteId);
     const conteudo = await readFile(file.path, 'utf-8');
     let resultado;
     try {
@@ -90,15 +95,43 @@ export class FiscalService {
     const documentos = [];
     for (const [indice, dados] of resultado.notas.entries()) {
       const nomeArquivo = resultado.notas.length > 1 ? `${file.originalname} (nota ${indice + 1} de ${resultado.notas.length})` : file.originalname;
-      documentos.push(await this.criarDocumento(companyId, uploadedById, nomeArquivo, file.path, dados));
+      documentos.push(await this.criarDocumento(companyId, uploadedById, nomeArquivo, file.path, dados, clienteValido));
     }
-    return { documentos, avisos: resultado.avisos };
+    return { documentos: await this.enriquecer(companyId, documentos), avisos: resultado.avisos };
   }
 
   async listarPorEmpresa(companyId: string) {
-    return this.prisma.fiscalDocument.findMany({
+    const documentos = await this.prisma.fiscalDocument.findMany({
       where: { companyId },
       orderBy: { createdAt: 'desc' },
+    });
+    return this.enriquecer(companyId, documentos);
+  }
+
+  /** Garante que o cliente escolhido no envio pertence à empresa do usuário. */
+  private async validarCliente(companyId: string, clienteId?: string): Promise<string | undefined> {
+    if (!clienteId) return undefined;
+    const cliente = await this.prisma.cliente.findFirst({ where: { id: clienteId, companyId }, select: { id: true } });
+    if (!cliente) throw new BadRequestException('A empresa selecionada não foi encontrada.');
+    return cliente.id;
+  }
+
+  /** Acrescenta a cada documento a empresa (cliente) a que ele se refere — vale também para envios antigos. */
+  private async enriquecer<T extends { cnpj?: string | null; destinatarioCnpj?: string | null; empresa?: string | null; destinatario?: string | null; clienteId?: string | null }>(
+    companyId: string,
+    documentos: T[],
+  ) {
+    const clientes = await this.prisma.cliente.findMany({
+      where: { companyId },
+      select: { id: true, nome: true, empresa: true, cpfCnpj: true },
+    });
+    return documentos.map((doc) => {
+      const empresaIdentificada = identificarEmpresa(doc, clientes);
+      return {
+        ...doc,
+        empresaIdentificada,
+        sugestaoCadastro: empresaIdentificada ? null : sugerirCadastro(doc),
+      };
     });
   }
 
@@ -111,7 +144,8 @@ export class FiscalService {
       throw new NotFoundException('Documento fiscal não encontrado.');
     }
 
-    return documento;
+    const [enriquecido] = await this.enriquecer(companyId, [documento]);
+    return enriquecido;
   }
 
     async salvarResultadoAnalise(
