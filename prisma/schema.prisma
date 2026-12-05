@@ -482,3 +482,244 @@ model PerfilFiscalEmpresa {
   @@index([companyId])
   @@map("perfis_fiscais_empresa")
 }
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MOTOR DE CÁLCULO FISCAL (Tax Engine) — ETAPA 1: tabelas de regras versionadas
+//
+// Todas as regras são dados, nunca código ("zero hardcode"): cada linha vale entre
+// vigenciaInicio e vigenciaFim (fim nulo = em aberto). O motor escolhe a linha cuja
+// vigência cobre a data do fato gerador. Dados globais (não pertencem a uma empresa).
+//
+// Toda linha nasce com statusConferencia = PENDENTE: nenhuma alíquota ou regra é
+// considerada validada até que um contador confira e registre conferidoPor/conferidoEm.
+// Tabelas novas e independentes: não alteram nenhuma tabela existente.
+// ═══════════════════════════════════════════════════════════════════════════
+
+// ── Legislação atual ───────────────────────────────────────────────────────
+
+/// ICMS: alíquota interna (por UF) e interestadual (UF origem → UF destino), FCP e redução de base.
+/// ncmPrefixo/cest vazios = regra geral da UF; preenchidos = regra específica do produto.
+model RegraIcms {
+  id                      String    @id @default(uuid())
+  tipoOperacao            String    // INTERNA | INTERESTADUAL
+  ufOrigem                String    // sigla da UF (em INTERNA, a própria UF)
+  ufDestino               String    @default("") // vazio em INTERNA
+  ncmPrefixo              String    @default("") // 2 a 8 dígitos; vazio = qualquer NCM
+  cest                    String    @default("")
+  aliquotaNominal         Decimal   @db.Decimal(9, 6) // percentual, ex.: 18.000000
+  aliquotaFcp             Decimal   @default(0) @db.Decimal(9, 6) // Fundo de Combate à Pobreza (adicional)
+  percentualReducaoBase   Decimal   @default(0) @db.Decimal(9, 6) // 0 a 100
+  baseLegal               String
+  observacoes             String?
+  vigenciaInicio          DateTime
+  vigenciaFim             DateTime?
+  statusConferencia       String    @default("PENDENTE")
+  conferidoPor            String?
+  conferidoEm             DateTime?
+  criadoEm                DateTime  @default(now())
+
+  @@unique([tipoOperacao, ufOrigem, ufDestino, ncmPrefixo, cest, vigenciaInicio])
+  @@index([ufOrigem, ufDestino, vigenciaInicio])
+  @@map("tx_regras_icms")
+}
+
+/// Substituição tributária: MVA e alíquota interna do destino, por produto (NCM/CEST) e UF.
+model RegraSubstituicaoTributaria {
+  id                  String    @id @default(uuid())
+  ufOrigem            String    @default("") // vazio = qualquer origem
+  ufDestino           String
+  ncmPrefixo          String
+  cest                String    @default("")
+  mvaOriginal         Decimal   @db.Decimal(9, 6) // percentual
+  mvaAjustadoInter    Decimal?  @db.Decimal(9, 6) // MVA ajustada para operação interestadual (quando houver)
+  aliquotaIcmsSt      Decimal?  @db.Decimal(9, 6) // alíquota para a base ST; nulo = usa a interna do destino
+  percentualReducaoBaseSt Decimal @default(0) @db.Decimal(9, 6)
+  protocolo           String?   // convênio / protocolo ICMS que sustenta a ST
+  baseLegal           String
+  vigenciaInicio      DateTime
+  vigenciaFim         DateTime?
+  statusConferencia   String    @default("PENDENTE")
+  conferidoPor        String?
+  conferidoEm         DateTime?
+  criadoEm            DateTime  @default(now())
+
+  @@unique([ufOrigem, ufDestino, ncmPrefixo, cest, vigenciaInicio])
+  @@index([ufDestino, ncmPrefixo])
+  @@map("tx_regras_st")
+}
+
+/// TIPI — alíquotas de IPI por NCM (e "ex" de exceção quando houver).
+model AliquotaIpi {
+  id                String    @id @default(uuid())
+  ncm               String    // 8 dígitos
+  ex                String    @default("")
+  descricao         String?
+  naoTributado      Boolean   @default(false) // "NT" na TIPI
+  aliquota          Decimal   @default(0) @db.Decimal(9, 6) // percentual; ignorada se naoTributado
+  baseLegal         String    // decreto da TIPI
+  vigenciaInicio    DateTime
+  vigenciaFim       DateTime?
+  statusConferencia String    @default("PENDENTE")
+  conferidoPor      String?
+  conferidoEm       DateTime?
+  criadoEm          DateTime  @default(now())
+
+  @@unique([ncm, ex, vigenciaInicio])
+  @@index([ncm])
+  @@map("tx_aliquotas_ipi")
+}
+
+/// PIS/COFINS por regime, produto e CST (cumulativo, não cumulativo, monofásico, alíquota por unidade).
+model RegraPisCofins {
+  id                String    @id @default(uuid())
+  regime            String    // CUMULATIVO | NAO_CUMULATIVO
+  ncmPrefixo        String    @default("") // vazio = regra geral do regime
+  cstPis            String    @default("")
+  cstCofins         String    @default("")
+  aliquotaPis       Decimal   @db.Decimal(9, 6)
+  aliquotaCofins    Decimal   @db.Decimal(9, 6)
+  monofasico        Boolean   @default(false)
+  aliquotaPorUnidadePis    Decimal? @db.Decimal(14, 6) // R$ por unidade, quando a lei fixa valor
+  aliquotaPorUnidadeCofins Decimal? @db.Decimal(14, 6)
+  descricao         String?
+  baseLegal         String
+  vigenciaInicio    DateTime
+  vigenciaFim       DateTime?
+  statusConferencia String    @default("PENDENTE")
+  conferidoPor      String?
+  conferidoEm       DateTime?
+  criadoEm          DateTime  @default(now())
+
+  @@unique([regime, ncmPrefixo, cstPis, cstCofins, vigenciaInicio])
+  @@index([regime, ncmPrefixo])
+  @@map("tx_regras_pis_cofins")
+}
+
+/// ISS por município (código IBGE de 7 dígitos) e item da lista de serviços (LC 116/2003).
+model AliquotaIss {
+  id                  String    @id @default(uuid())
+  municipioIbge       String    // 7 dígitos
+  codigoServico       String    // item da LC 116, ex.: 4.01 (sem ponto também aceito pelo motor)
+  aliquota            Decimal   @db.Decimal(9, 6) // percentual (2 a 5% pela LC 116/LC 157)
+  retencaoObrigatoria Boolean   @default(false) // tomador retém o ISS
+  localIncidencia     String    @default("PRESTADOR") // PRESTADOR | TOMADOR | EXECUCAO (art. 3º da LC 116)
+  percentualReducaoBase Decimal @default(0) @db.Decimal(9, 6)
+  baseLegal           String
+  vigenciaInicio      DateTime
+  vigenciaFim         DateTime?
+  statusConferencia   String    @default("PENDENTE")
+  conferidoPor        String?
+  conferidoEm         DateTime?
+  criadoEm            DateTime  @default(now())
+
+  @@unique([municipioIbge, codigoServico, vigenciaInicio])
+  @@index([municipioIbge, codigoServico])
+  @@map("tx_aliquotas_iss")
+}
+
+// ── Reforma Tributária (EC 132/2023 e LC 214/2025) ─────────────────────────
+
+/// Alíquota de referência/efetiva por esfera: CBS (União), IBS-UF (estado) e IBS-Município.
+/// ente: "BR" para CBS; sigla da UF para IBS-UF; código IBGE para IBS-Município.
+model AliquotaReferenciaReforma {
+  id                String    @id @default(uuid())
+  esfera            String    // CBS | IBS_UF | IBS_MUNICIPIO
+  ente              String
+  aliquota          Decimal   @db.Decimal(9, 6) // percentual
+  tipoAliquota      String    @default("REFERENCIA") // REFERENCIA | TESTE | FIXADA_ENTE (resolução do Senado / lei do ente)
+  baseLegal         String
+  vigenciaInicio    DateTime
+  vigenciaFim       DateTime?
+  statusConferencia String    @default("PENDENTE")
+  conferidoPor      String?
+  conferidoEm       DateTime?
+  criadoEm          DateTime  @default(now())
+
+  @@unique([esfera, ente, tipoAliquota, vigenciaInicio])
+  @@index([esfera, ente])
+  @@map("tx_aliquotas_referencia_reforma")
+}
+
+/// Classificação tributária do IBS/CBS (cClassTrib): redução de alíquota, regimes específicos e cashback.
+model ClassificacaoTributaria {
+  id                      String    @id @default(uuid())
+  codigo                  String    // cClassTrib (6 dígitos)
+  cst                     String    // CST do IBS/CBS (3 dígitos) a que o código pertence
+  descricao               String
+  tipoTratamento          String    // PADRAO | REDUCAO | ALIQUOTA_ZERO | ISENCAO | IMUNIDADE | SUSPENSAO | DIFERIMENTO | REGIME_ESPECIFICO | OUTRO
+  percentualReducaoIbs    Decimal   @default(0) @db.Decimal(9, 6) // 0, 30, 60, 100...
+  percentualReducaoCbs    Decimal   @default(0) @db.Decimal(9, 6)
+  regimeEspecifico        String?   // ex.: combustíveis, serviços financeiros, bens imóveis, saúde... (texto livre do cadastro)
+  permiteCashback         Boolean   @default(false) // elegível ao cashback (devolução ao consumidor)
+  permiteCreditoPresumido Boolean   @default(false)
+  mantemCredito           Boolean   @default(true)  // o adquirente aproveita crédito
+  exigeInformacaoAdicional Boolean  @default(false)
+  baseLegal               String
+  vigenciaInicio          DateTime
+  vigenciaFim             DateTime?
+  statusConferencia       String    @default("PENDENTE")
+  conferidoPor            String?
+  conferidoEm             DateTime?
+  criadoEm                DateTime  @default(now())
+
+  @@unique([codigo, vigenciaInicio])
+  @@index([codigo])
+  @@map("tx_classificacoes_tributarias")
+}
+
+/// Imposto Seletivo (IS): por NCM (bens) ou NBS (serviços), ad valorem e/ou específica por unidade.
+model RegraImpostoSeletivo {
+  id                  String    @id @default(uuid())
+  ncmPrefixo          String    @default("")
+  nbsPrefixo          String    @default("")
+  descricao           String
+  aliquotaAdValorem   Decimal   @default(0) @db.Decimal(9, 6) // percentual
+  aliquotaEspecifica  Decimal?  @db.Decimal(14, 6) // R$ por unidade de medida
+  unidadeMedida       String?
+  incideNaImportacao  Boolean   @default(true)
+  incideNaExportacao  Boolean   @default(false)
+  baseLegal           String
+  vigenciaInicio      DateTime
+  vigenciaFim         DateTime?
+  statusConferencia   String    @default("PENDENTE")
+  conferidoPor        String?
+  conferidoEm         DateTime?
+  criadoEm            DateTime  @default(now())
+
+  @@unique([ncmPrefixo, nbsPrefixo, vigenciaInicio])
+  @@index([ncmPrefixo])
+  @@index([nbsPrefixo])
+  @@map("tx_regras_imposto_seletivo")
+}
+
+/// Cronograma de transição (2026–2033): quanto dos tributos antigos ainda vale (via fator de redução)
+/// e quanto dos novos já é cobrado (escalonamento), por ano. Fatores em fração: 0 a 1.
+model CronogramaTransicao {
+  id                      String    @id @default(uuid())
+  ano                     Int
+  // Tributos antigos: fatorReducao = parcela REDUZIDA (0 = cobra integral; 1 = extinto).
+  fatorReducaoIcms        Decimal   @default(0) @db.Decimal(8, 6)
+  fatorReducaoIss         Decimal   @default(0) @db.Decimal(8, 6)
+  fatorReducaoPis         Decimal   @default(0) @db.Decimal(8, 6)
+  fatorReducaoCofins      Decimal   @default(0) @db.Decimal(8, 6)
+  fatorReducaoIpi         Decimal   @default(0) @db.Decimal(8, 6)
+  // Tributos novos: escalonamento = parcela da alíquota cobrada no ano (0 a 1).
+  escalonamentoCbs        Decimal   @default(0) @db.Decimal(8, 6)
+  escalonamentoIbs        Decimal   @default(0) @db.Decimal(8, 6)
+  escalonamentoIs         Decimal   @default(0) @db.Decimal(8, 6)
+  periodoTeste            Boolean   @default(false) // ano de teste: valores destacados, compensáveis
+  compensavelComTributosAntigos Boolean @default(false)
+  observacoes             String?
+  baseLegal               String
+  vigenciaInicio          DateTime
+  vigenciaFim             DateTime?
+  statusConferencia       String    @default("PENDENTE")
+  conferidoPor            String?
+  conferidoEm             DateTime?
+  criadoEm                DateTime  @default(now())
+
+  @@unique([ano, vigenciaInicio])
+  @@index([ano])
+  @@map("tx_cronograma_transicao")
+}
