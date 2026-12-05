@@ -71,14 +71,44 @@ export class FiscalController {
     @CurrentUser() currentUser: AuthenticatedUser,
     @UploadedFile() file: Express.Multer.File,
     @Body('clienteId') clienteId?: string,
+    @Body('mapeamento') mapeamentoBruto?: string,
+    @Body('linhaCabecalho') linhaCabecalho?: string,
   ): Promise<ControllerResponse<unknown>> {
     if (!file) {
       throw new BadRequestException('Nenhum arquivo CSV foi enviado. Utilize o campo "arquivo".');
     }
     const usuario = await this.usersService.findById(currentUser.id);
-    const resultado = await this.fiscalService.processarCsv(usuario.companyId, usuario.id, file, clienteId || undefined);
+    const resultado = await this.fiscalService.processarCsv(usuario.companyId, usuario.id, file, clienteId || undefined, {
+      mapeamento: this.lerMapeamento(mapeamentoBruto),
+      linhaCabecalho: linhaCabecalho ? Number(linhaCabecalho) || undefined : undefined,
+    });
     const n = resultado.documentos.length;
     return buildResponse(resultado, `${n} nota${n === 1 ? '' : 's'} importada${n === 1 ? '' : 's'} do CSV.`);
+  }
+
+  @Post('csv/analisar')
+  @UseInterceptors(FileInterceptor('arquivo', fiscalCsvUploadOptions))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Lê um CSV fora do padrão e sugere o mapeamento de colunas (não grava nada)' })
+  @ApiResponse({ status: 201, description: 'Colunas, amostra e sugestão de mapeamento.' })
+  async analisarCsv(
+    @UploadedFile() file: Express.Multer.File,
+    @Body('linhaCabecalho') linhaCabecalho?: string,
+  ): Promise<ControllerResponse<unknown>> {
+    if (!file) throw new BadRequestException('Nenhum arquivo foi enviado. Utilize o campo "arquivo".');
+    const analise = await this.fiscalService.analisarCsvParaMapeamento(file, linhaCabecalho ? Number(linhaCabecalho) || undefined : undefined);
+    return buildResponse(analise, 'Arquivo analisado.');
+  }
+
+  private lerMapeamento(bruto?: string): Record<string, string> | undefined {
+    if (!bruto) return undefined;
+    try {
+      const obj = JSON.parse(bruto);
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error();
+      return Object.fromEntries(Object.entries(obj).filter(([, v]) => typeof v === 'string' && v)) as Record<string, string>;
+    } catch {
+      throw new BadRequestException('Mapeamento de colunas inválido.');
+    }
   }
 
   @Get()

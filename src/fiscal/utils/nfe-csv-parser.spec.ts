@@ -57,3 +57,34 @@ describe('nfe-csv-parser', () => {
     expect(() => extrairDadosCsv('numero')).toThrow(/cabeçalho/);
   });
 });
+
+import { analisarCsv, decodificarTexto } from './nfe-csv-parser';
+describe('CSV fora do padrão', () => {
+  const csv = [
+    'Relatório de notas — exportado em 05/12/2026',
+    '',
+    'Nº Documento;Dt Lançamento;CNPJ Prestador;Valor Líquido;Produto',
+    '501;05/11/2026;11.222.333/0001-81;1.500,00;Consulta',
+    '502;06/11/2026;11.222.333/0001-81;800,00;Retorno',
+  ].join('\n');
+
+  it('detecta o cabeçalho abaixo do título e sugere colunas pelo conteúdo', () => {
+    const a = analisarCsv(csv);
+    expect(a.linhaCabecalho).toBe(2); // linhas em branco não contam
+    expect(a.sugestao['data']).toBe('Dt Lançamento');
+    expect(a.sugestao['emitenteCnpj']).toBe('CNPJ Prestador');
+    expect(a.totalLinhas).toBe(2);
+  });
+
+  it('usa o mapeamento escolhido pelo usuário', () => {
+    const r = extrairDadosCsv(csv, { linhaCabecalho: 2, mapeamento: { numero: 'Nº Documento', data: 'Dt Lançamento', emitenteCnpj: 'CNPJ Prestador', valorTotal: 'Valor Líquido', itemDescricao: 'Produto' } });
+    expect(r.notas).toHaveLength(2);
+    expect(r.notas[0].numeroNota).toBe('501');
+    expect(r.notas[0].valorTotal).toBe(1500);
+    expect(r.notas[0].cnpj).toBe('11222333000181');
+  });
+
+  it('decodifica Latin-1 quando o UTF-8 não serve', () => {
+    expect(decodificarTexto(Buffer.from('município', 'latin1'))).toBe('município');
+  });
+});
