@@ -1,4 +1,6 @@
 import {
+  DestinacaoItem,
+  FatoGeradorIs,
   IndicadorContribuinteIcms,
   ModoArredondamento,
   ModoCalculo,
@@ -112,6 +114,12 @@ export interface ItemFiscal {
   cClassTrib?: string;
   /** "Ex" da TIPI, quando houver. */
   exTipi?: string;
+  /** Destinação do item (define DIFAL de uso/consumo/ativo e direito a crédito). */
+  destinacao?: DestinacaoItem;
+  /** ISS: dedução de materiais/subempreitada permitida (parametrizável por item). */
+  deducaoMateriaisIss?: ValorEntrada;
+  /** Imposto Seletivo: fato gerador do item (o motor não presume que o emitente é produtor/importador). */
+  fatoGeradorIs?: FatoGeradorIs;
   unidade: string;
   quantidade: ValorEntrada;
   valorUnitario: ValorEntrada;

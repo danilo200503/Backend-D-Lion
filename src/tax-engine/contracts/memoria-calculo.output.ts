@@ -45,6 +45,8 @@ export interface LinhaCalculoTributo {
   /** Alíquota da tabela, em percentual (ex.: 18). */
   aliquotaNominal: Decimal;
   redutor: RedutorAplicado | null;
+  /** Demais redutores além do principal (ex.: redução de base + redução da transição). */
+  redutoresAdicionais?: RedutorAplicado[];
   /** Alíquota após o redutor e o escalonamento da transição, em percentual. */
   aliquotaEfetiva: Decimal;
   /** Valor com 6 casas (intermediário). */
@@ -58,6 +60,14 @@ export interface LinhaCalculoTributo {
   observacoes: string[];
 }
 
+/** Marcadores de segregação de receita (Simples Nacional) derivados dos dados do item. */
+export interface MarcadoresItem {
+  substituicaoTributaria: boolean;
+  monofasico: boolean;
+  exportacao: boolean;
+  devolucao: boolean;
+}
+
 export interface MemoriaItem {
   numeroItem: number;
   valorBruto: Decimal;
@@ -68,6 +78,8 @@ export interface MemoriaItem {
   /** Valor total do item (bruto − desconto + frete + seguro + outras despesas). */
   valorTotalItem: Decimal;
   linhas: LinhaCalculoTributo[];
+  marcadores: MarcadoresItem;
+  destinacao?: string;
   /** Elegível ao cashback pela cClassTrib do item. */
   elegivelCashback: boolean;
   alertas: string[];

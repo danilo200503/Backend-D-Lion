@@ -20,6 +20,7 @@ describe('serializarMemoria', () => {
         seguroRateado: dec('0'),
         outrasDespesasRateadas: dec('0'),
         valorTotalItem: dec('1010.5'),
+        marcadores: { substituicaoTributaria: false, monofasico: false, exportacao: false, devolucao: false },
         elegivelCashback: false,
         alertas: [],
         linhas: [

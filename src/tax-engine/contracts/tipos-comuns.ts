@@ -3,7 +3,7 @@
  * para os valores trafegarem como texto simples em JSON e no banco.
  */
 
-export const TRIBUTOS = ['ICMS', 'ICMS_ST', 'FCP', 'IPI', 'PIS', 'COFINS', 'ISS', 'CBS', 'IBS_UF', 'IBS_MUNICIPIO', 'IS'] as const;
+export const TRIBUTOS = ['ICMS', 'ICMS_ST', 'FCP', 'ICMS_DIFAL', 'FCP_DIFAL', 'IPI', 'PIS', 'COFINS', 'ISS', 'CBS', 'IBS_UF', 'IBS_MUNICIPIO', 'IS'] as const;
 export type Tributo = (typeof TRIBUTOS)[number];
 
 /** Qual "mundo" de regras gerou a linha: legislação atual ou Reforma Tributária. */
@@ -41,3 +41,18 @@ export type StatusConferencia = 'PENDENTE' | 'CONFERIDO';
 
 /** Tipo de entrada em `Valor`: texto decimal ("1234.56") é o formato preferido; number é aceito. */
 export type ValorEntrada = string | number;
+
+/** Destinação da mercadoria/serviço adquirido: define direito a crédito e a incidência do DIFAL. */
+export type DestinacaoItem =
+  | 'REVENDA'
+  | 'INDUSTRIALIZACAO'
+  | 'INSUMO_SERVICO'
+  | 'USO_CONSUMO'
+  | 'ATIVO_IMOBILIZADO'
+  | 'USO_CONSUMO_PESSOAL'
+  | 'OUTRA';
+
+/** Fato gerador do Imposto Seletivo informado para o item. */
+export type FatoGeradorIs = 'PRODUCAO' | 'EXTRACAO' | 'IMPORTACAO' | 'NAO_APLICA';
+
+export type DirecaoDocumento = 'SAIDA' | 'ENTRADA';
