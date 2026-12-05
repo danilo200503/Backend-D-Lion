@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { AnthropicService } from '../ai/services/anthropic.service';
 import { IaUsoService } from '../ai/services/ia-uso.service';
@@ -86,7 +87,7 @@ export class ApuracaoService {
         totalDebitos: resultado.valorDevido,
         totalCreditos: 0,
         valorApurado: resultado.valorDevido,
-        detalhamento: {
+        detalhamento: this.comoJson({
           anexo: dto.anexoSimples,
           anexoAplicado: fatorR.anexoEfetivo,
           fatorR: fatorR.aplicado ? { valor: fatorR.fatorR, folhaSalarios12Meses: dto.folhaSalarios12Meses } : undefined,
@@ -107,9 +108,14 @@ export class ApuracaoService {
           },
           metodologia:
             'Cálculo baseado na tabela oficial do Simples Nacional (LC 123/2006, alterada pela LC 155/2016). Valores de referência — confirme sempre no PGDAS-D oficial antes de recolher.',
-        },
+        }),
       },
     });
+  }
+
+  /** Converte um objeto tipado para JSON aceito pelo Prisma (remove undefined e interfaces sem index signature). */
+  private comoJson(valor: unknown): Prisma.InputJsonObject {
+    return JSON.parse(JSON.stringify(valor)) as Prisma.InputJsonObject;
   }
 
   private async calcularPresumidoOuReal(companyId: string, criadoPorId: string, dto: CreateApuracaoDto) {
