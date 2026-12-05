@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 import { readFile, unlink } from 'fs/promises';
 import { PrismaService } from '../database/prisma.service';
 import { DadosNfeExtraidos, extrairDadosNfe } from './utils/nfe-xml-parser';
-import { extrairDadosCsv } from './utils/nfe-csv-parser';
+import { analisarCsv, decodificarTexto, extrairDadosCsv, OpcoesCsv } from './utils/nfe-csv-parser';
 import { identificarEmpresa, sugerirCadastro } from './utils/identificar-empresa.util';
 
 @Injectable()
@@ -83,12 +83,12 @@ export class FiscalService {
   }
 
   /** Importa notas de um CSV (uma linha por item ou uma linha por nota). Linhas problemáticas viram avisos. */
-  async processarCsv(companyId: string, uploadedById: string, file: Express.Multer.File, clienteId?: string) {
+  async processarCsv(companyId: string, uploadedById: string, file: Express.Multer.File, clienteId?: string, opcoes: OpcoesCsv = {}) {
     const clienteValido = await this.validarCliente(companyId, clienteId, file);
-    const conteudo = await readFile(file.path, 'utf-8');
+    const conteudo = decodificarTexto(await readFile(file.path));
     let resultado;
     try {
-      resultado = extrairDadosCsv(conteudo);
+      resultado = extrairDadosCsv(conteudo, opcoes);
     } catch (error) {
       throw new BadRequestException(error instanceof Error ? error.message : 'Não foi possível ler o CSV.');
     }
@@ -98,6 +98,17 @@ export class FiscalService {
       documentos.push(await this.criarDocumento(companyId, uploadedById, nomeArquivo, file.path, dados, clienteValido));
     }
     return { documentos: await this.enriquecer(companyId, documentos), avisos: resultado.avisos };
+  }
+
+  /** Lê o CSV só para o usuário mapear as colunas; não grava nada e apaga o arquivo temporário. */
+  async analisarCsvParaMapeamento(file: Express.Multer.File, linhaCabecalho?: number) {
+    try {
+      return analisarCsv(decodificarTexto(await readFile(file.path)), linhaCabecalho);
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : 'Não foi possível ler o arquivo.');
+    } finally {
+      await unlink(file.path).catch(() => undefined);
+    }
   }
 
   async listarPorEmpresa(companyId: string) {
