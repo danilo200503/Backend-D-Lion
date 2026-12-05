@@ -723,3 +723,180 @@ model CronogramaTransicao {
   @@index([ano])
   @@map("tx_cronograma_transicao")
 }
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MOTOR FISCAL — ETAPAS 4, 5 e 7: documentos calculados, créditos, split,
+// carteiras de saldos credores e retenções na fonte.
+// Tabelas novas e independentes (sem relações com as existentes; ids como texto).
+// Valores monetários em Decimal(18,2); percentuais em Decimal(9,6).
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Documento fiscal já calculado pelo motor (entrada ou saída). Base da apuração por competência.
+model DocumentoCalculado {
+  id                  String    @id @default(uuid())
+  companyId           String
+  clienteId           String
+  fiscalDocumentId    String?   // vínculo opcional com o documento importado (XML/CSV)
+  direcao             String    // SAIDA | ENTRADA
+  modelo              String
+  dataFatoGerador     DateTime
+  competencia         String    // AAAA-MM
+  modoCalculo         String    // ATUAL | REFORMA | HIBRIDO
+  statusLiquidacao    String    @default("NAO_LIQUIDADO") // NAO_LIQUIDADO | PARCIAL | LIQUIDADO
+  dataLiquidacao      DateTime?
+  valorLiquidado      Decimal?  @db.Decimal(18, 2)
+  valorTotalDocumento Decimal   @db.Decimal(18, 2)
+  totais              Json      // { "ATUAL:ICMS": "123.45", "REFORMA:CBS": "10.00", ... }
+  marcadores          Json      // receita por marcador: { total, substituicaoTributaria, monofasico, exportacao, devolucao }
+  entrada             Json      // DocumentoFiscalInput original
+  memoria             Json      // MemoriaCalculo serializada
+  criadoPorId         String
+  createdAt           DateTime  @default(now())
+
+  @@index([companyId, clienteId, competencia, direcao])
+  @@index([fiscalDocumentId])
+  @@map("tx_documentos_calculados")
+}
+
+/// Crédito de IBS/CBS de uma nota de ENTRADA. Só vira APROPRIAVEL com a liquidação financeira (LC 214/2025, art. 47).
+model CreditoIbsCbs {
+  id                    String    @id @default(uuid())
+  companyId             String
+  clienteId             String
+  documentoCalculadoId  String
+  tributo               String    // CBS | IBS
+  valor                 Decimal   @db.Decimal(18, 2) // crédito total da nota
+  valorApropriavel      Decimal   @default(0) @db.Decimal(18, 2) // parcela liberada pela liquidação financeira
+  status                String    @default("PENDENTE") // PENDENTE | PARCIAL | APROPRIAVEL | APROPRIADO | BLOQUEADO
+  motivo                String?
+  dataLiquidacao        DateTime?
+  competenciaApropriavel String?  // AAAA-MM em que o crédito pode ser usado
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([documentoCalculadoId, tributo])
+  @@index([companyId, clienteId, status])
+  @@map("tx_creditos_ibs_cbs")
+}
+
+/// IBS/CBS já retido via Split Payment no recebimento de uma nota de SAÍDA.
+model SplitRetido {
+  id                    String    @id @default(uuid())
+  companyId             String
+  clienteId             String
+  documentoCalculadoId  String
+  tributo               String    // CBS | IBS
+  valor                 Decimal   @db.Decimal(18, 2)
+  competencia           String    // AAAA-MM da retenção
+  dataRetencao          DateTime
+  createdAt             DateTime  @default(now())
+
+  @@unique([documentoCalculadoId, tributo])
+  @@index([companyId, clienteId, competencia])
+  @@map("tx_splits_retidos")
+}
+
+/// Conta corrente fiscal isolada de saldo credor. As quatro carteiras NÃO se comunicam entre si.
+model CarteiraSaldoCredor {
+  id              String    @id @default(uuid())
+  companyId       String
+  clienteId       String
+  tipo            String    // ICMS | PIS_COFINS | CBS | IBS
+  saldo           Decimal   @default(0) @db.Decimal(18, 2)
+  parcelasTotais  Int?      // ICMS: número de parcelas de ressarcimento (parametrizado)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([companyId, clienteId, tipo])
+  @@map("tx_carteiras_saldo_credor")
+}
+
+model MovimentoCarteira {
+  id          String    @id @default(uuid())
+  carteiraId  String
+  tipo        String    // CREDITO | UTILIZACAO | RESSARCIMENTO | AJUSTE | ESTORNO
+  valor       Decimal   @db.Decimal(18, 2) // sempre positivo; o sinal vem do tipo
+  saldoApos   Decimal   @db.Decimal(18, 2)
+  competencia String
+  descricao   String
+  referencia  String?
+  createdAt   DateTime  @default(now())
+
+  @@index([carteiraId, createdAt])
+  @@map("tx_movimentos_carteira")
+}
+
+/// Regras de retenção na fonte, versionadas por vigência e parametrizadas por código de serviço (LC 116) ou NBS.
+/// A transição (PIS/COFINS deixam de ser retidos a partir de 2027) é feita só com a vigência das linhas.
+model RegraRetencao {
+  id                        String    @id @default(uuid())
+  tributo                   String    // IRRF | CSRF_PIS | CSRF_COFINS | CSRF_CSLL | INSS
+  codigoServicoPrefixo      String    @default("") // prefixo do item LC 116, ex.: "17"; vazio = qualquer
+  nbsPrefixo                String    @default("")
+  descricao                 String
+  aliquota                  Decimal   @db.Decimal(9, 6)
+  aliquotaReduzida          Decimal?  @db.Decimal(9, 6) // ex.: INSS reduzido para CPRB
+  valorMinimoDispensa       Decimal?  @db.Decimal(18, 2) // dispensa se ≤ este valor
+  baseDispensa              String    @default("VALOR_RETIDO") // VALOR_RETIDO | VALOR_PAGAMENTO
+  fatoGerador               String    // EMISSAO | PAGAMENTO
+  bloqueiaSePrestadorSimples Boolean  @default(false)
+  bloqueiaSeTomadorSimples  Boolean   @default(false)
+  exigeCessaoMaoDeObra      Boolean   @default(false)
+  permiteDeducaoMateriais   Boolean   @default(false)
+  baseLegal                 String
+  vigenciaInicio            DateTime
+  vigenciaFim               DateTime?
+  statusConferencia         String    @default("PENDENTE")
+  conferidoPor              String?
+  conferidoEm               DateTime?
+  criadoEm                  DateTime  @default(now())
+
+  @@unique([tributo, codigoServicoPrefixo, nbsPrefixo, vigenciaInicio])
+  @@index([tributo])
+  @@map("tx_regras_retencao")
+}
+
+/// Retenção calculada para uma nota (prestador: a compensar; tomador: a recolher).
+model RetencaoFonte {
+  id                   String    @id @default(uuid())
+  companyId            String
+  clienteId            String
+  direcao              String    // PRESTADOR | TOMADOR
+  documentoCalculadoId String?
+  referencia           String?
+  tributo              String    // IRRF | CSRF_PIS | CSRF_COFINS | CSRF_CSLL | INSS | ISS
+  base                 Decimal   @db.Decimal(18, 2)
+  aliquota             Decimal   @db.Decimal(9, 6)
+  valor                Decimal   @db.Decimal(18, 2)
+  status               String    // RETIDA | DISPENSADA | NAO_APLICAVEL | AGUARDANDO_PAGAMENTO | RECOLHIDA
+  justificativa        String
+  dataEmissao          DateTime
+  dataPagamento        DateTime?
+  competenciaFatoGerador String? // AAAA-MM (emissão para INSS/ISS; pagamento para IRRF/CSRF)
+  municipioIbge        String    @default("")
+  guiaId               String?
+  memoria              Json
+  createdAt            DateTime  @default(now())
+
+  @@index([companyId, clienteId, direcao, competenciaFatoGerador])
+  @@map("tx_retencoes_fonte")
+}
+
+/// Guia/débito de recolhimento de retenções de terceiros (visão do tomador).
+model GuiaRetencao {
+  id            String    @id @default(uuid())
+  companyId     String
+  clienteId     String
+  tipo          String    // DARF_IRRF | DARF_CSRF | DCTFWEB_INSS | GUIA_ISS_MUNICIPAL
+  competencia   String
+  municipioIbge String    @default("")
+  valor         Decimal   @db.Decimal(18, 2)
+  status        String    @default("GERADA") // GERADA | PAGA | CANCELADA
+  itens         Json
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([companyId, clienteId, tipo, competencia, municipioIbge])
+  @@map("tx_guias_retencao")
+}
