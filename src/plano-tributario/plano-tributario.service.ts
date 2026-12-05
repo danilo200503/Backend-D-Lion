@@ -3,6 +3,11 @@ import { PrismaService } from '../database/prisma.service';
 import { AnthropicService } from '../ai/services/anthropic.service';
 import { IaUsoService } from '../ai/services/ia-uso.service';
 import { ClientesService } from '../clientes/clientes.service';
+import { Prisma } from '@prisma/client';
+import { AnexoSimples } from '../apuracao/utils/simples-nacional.util';
+import { GerarPlanoTributarioDto, SimularRegimesDto } from './dto/gerar-plano-tributario.dto';
+import { simularRegimes } from './utils/simulador-regimes.util';
+import { montarPlanoPorRegras } from './utils/plano-por-regras.util';
 
 @Injectable()
 export class PlanoTributarioService {
@@ -13,40 +18,111 @@ export class PlanoTributarioService {
     private readonly clientesService: ClientesService,
   ) {}
 
-  async gerarPlano(companyId: string, criadoPorId: string, clienteId: string) {
-    const cliente = await this.clientesService.buscarPorId(companyId, clienteId);
-
+  /** Reúne os dados do cliente e roda a simulação dos três regimes (sem IA, sem gravar nada). */
+  async simular(companyId: string, dto: SimularRegimesDto) {
+    const cliente = await this.clientesService.buscarPorId(companyId, dto.clienteId);
+    const perfil = await this.prisma.perfilFiscalEmpresa.findUnique({ where: { clienteId: dto.clienteId } });
     const apuracoes = await this.prisma.apuracao.findMany({
-      where: { companyId, clienteId },
+      where: { companyId, clienteId: dto.clienteId },
       orderBy: { competencia: 'desc' },
       take: 12,
     });
-
     const lancamentos = await this.prisma.lancamentoFiscal.findMany({
-      where: { companyId, clienteId },
+      where: { companyId, clienteId: dto.clienteId },
       include: { documentoFiscal: true },
       orderBy: { dataCompetencia: 'desc' },
       take: 30,
     });
+    const documentosEmpresa = await this.contarDocumentos(companyId, cliente.cpfCnpj);
 
-    if (apuracoes.length === 0 && lancamentos.length === 0) {
+    const comReceita = apuracoes.filter((a) => (a.receitaBrutaPeriodo ?? 0) > 0);
+    const receitaApuracoes = comReceita.length ? (comReceita.reduce((s, a) => s + (a.receitaBrutaPeriodo ?? 0), 0) / comReceita.length) * 12 : undefined;
+
+    let origemReceita = 'informada manualmente';
+    let receitaAnual = dto.receitaAnual;
+    if (receitaAnual === undefined && receitaApuracoes) {
+      receitaAnual = receitaApuracoes;
+      origemReceita = `média das ${comReceita.length} apuração(ões) registrada(s) × 12`;
+    }
+    if (receitaAnual === undefined && documentosEmpresa.valorEmitido > 0) {
+      receitaAnual = documentosEmpresa.valorEmitido;
+      origemReceita = `soma das ${documentosEmpresa.quantidade} nota(s) emitidas enviadas (pode não cobrir 12 meses)`;
+    }
+
+    const folhaAnual = dto.folhaAnual ?? (perfil?.folhaMensalMedia ? perfil.folhaMensalMedia * 12 : undefined);
+    const tipoAtividade = perfil?.tipoAtividade ?? 'SERVICOS';
+
+    const simulacao = simularRegimes({
+      tipoAtividade,
+      receitaAnual: receitaAnual ?? 0,
+      folhaAnual,
+      anexoSimples: (perfil?.anexoSimples ?? cliente.anexoSimples ?? undefined) as AnexoSimples | undefined,
+      margemLucroPercentual: dto.margemLucroPercentual,
+      margemInformada: dto.margemLucroPercentual !== undefined,
+      creditoPisCofinsPercentual: dto.creditoPisCofinsPercentual,
+      issPercentual: perfil?.aliquotaIssPercentual ?? undefined,
+      issInformado: perfil?.aliquotaIssPercentual != null,
+      regimeAtual: perfil?.regimeTributario ?? cliente.regimeTributario,
+    });
+
+    const avisosDados: string[] = [];
+    if (!perfil) avisosDados.push('Empresa sem parametrização: usei atividade "Serviços" por padrão. Cadastre em Parametrização para um plano mais fiel.');
+    if (receitaAnual !== undefined) simulacao.premissas.unshift(`Receita anual de R$ ${receitaAnual.toLocaleString('pt-BR')} (${origemReceita}).`);
+
+    return { cliente, perfil, apuracoes, lancamentos, documentosEmpresa, simulacao, avisosDados, receitaAnual, folhaAnual, tipoAtividade };
+  }
+
+  private async contarDocumentos(companyId: string, cpfCnpj?: string | null) {
+    const digitos = (cpfCnpj ?? '').replace(/\D/g, '');
+    if (!digitos) return { quantidade: 0, valorEmitido: 0 };
+    const docs = await this.prisma.fiscalDocument.findMany({
+      where: { companyId, status: 'CONCLUIDO' },
+      select: { cnpj: true, valorTotal: true },
+    });
+    const emitidos = docs.filter((d) => (d.cnpj ?? '').replace(/\D/g, '') === digitos);
+    return { quantidade: emitidos.length, valorEmitido: emitidos.reduce((s, d) => s + (d.valorTotal ?? 0), 0) };
+  }
+
+  async gerarPlano(companyId: string, criadoPorId: string, dto: GerarPlanoTributarioDto) {
+    const dados = await this.simular(companyId, dto);
+    const { cliente, apuracoes, lancamentos, simulacao } = dados;
+
+    if (!simulacao.cenarios.length) {
       throw new BadRequestException(
-        'Este cliente ainda não possui apurações nem lançamentos registrados no sistema. Registre ao menos um antes de gerar o plano tributário.',
+        'Não encontrei a receita deste cliente. Informe a receita anual na tela do planejamento, registre apurações ou envie notas emitidas por ele.',
       );
     }
 
-    await this.iaUsoService.verificarEIncrementarUso(companyId);
+    const resumoDados = {
+      ...this.montarResumoDados(apuracoes, lancamentos),
+      simulacao: JSON.parse(JSON.stringify(simulacao)),
+      tipoAtividade: dados.tipoAtividade,
+      receitaAnualUsada: dados.receitaAnual,
+      folhaAnualUsada: dados.folhaAnual ?? null,
+      documentosDaEmpresa: dados.documentosEmpresa,
+      avisosDados: dados.avisosDados,
+    };
 
-    const resumoDados = this.montarResumoDados(apuracoes, lancamentos);
-    const conteudo = await this.gerarConteudoComIA(cliente.nome, cliente.empresa, resumoDados);
+    let conteudo = montarPlanoPorRegras(cliente.empresa || cliente.nome, simulacao, dados.avisosDados);
+    let usouIA = false;
+    if (dto.incluirIA) {
+      try {
+        await this.iaUsoService.verificarEIncrementarUso(companyId);
+        const texto = await this.gerarConteudoComIA(cliente.nome, cliente.empresa, this.montarResumoDados(apuracoes, lancamentos));
+        conteudo += `\n\n## Análise complementar (IA)\n${texto}`;
+        usouIA = true;
+      } catch {
+        conteudo += '\n\n> A análise complementar por IA não pôde ser gerada agora (limite de uso ou serviço indisponível). O plano acima foi calculado pelas regras do sistema.';
+      }
+    }
 
     return this.prisma.planoTributario.create({
       data: {
         companyId,
         criadoPorId,
-        clienteId,
+        clienteId: dto.clienteId,
         conteudo,
-        resumoDados: resumoDados as unknown as object,
+        resumoDados: { ...resumoDados, usouIA } as unknown as Prisma.InputJsonObject,
       },
       include: { cliente: true },
     });

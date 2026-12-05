@@ -6,7 +6,7 @@ import { buildResponse } from '../common/utils/response.util';
 import { ControllerResponse } from '../common/interceptors/response-transform.interceptor';
 import { UsersService } from '../users/users.service';
 import { PlanoTributarioService } from './plano-tributario.service';
-import { GerarPlanoTributarioDto } from './dto/gerar-plano-tributario.dto';
+import { GerarPlanoTributarioDto, SimularRegimesDto } from './dto/gerar-plano-tributario.dto';
 
 @ApiTags('Plano Tributário')
 @ApiBearerAuth()
@@ -18,7 +18,7 @@ export class PlanoTributarioController {
   ) {}
 
   @Post()
-  @ApiOperation({ summary: 'Gera, com IA, um plano tributário estratégico para um cliente' })
+  @ApiOperation({ summary: 'Gera um plano tributário com simulação dos regimes (IA opcional)' })
   @ApiResponse({ status: 201, description: 'Plano tributário gerado com sucesso.' })
   @ApiResponse({ status: 400, description: 'Cliente sem dados suficientes para gerar o plano.' })
   @ApiResponse({ status: 403, description: 'Limite mensal de explicações por IA atingido.' })
@@ -27,8 +27,20 @@ export class PlanoTributarioController {
     @Body() dto: GerarPlanoTributarioDto,
   ): Promise<ControllerResponse<unknown>> {
     const usuario = await this.usersService.findById(currentUser.id);
-    const plano = await this.planoTributarioService.gerarPlano(usuario.companyId, usuario.id, dto.clienteId);
+    const plano = await this.planoTributarioService.gerarPlano(usuario.companyId, usuario.id, dto);
     return buildResponse(plano, 'Plano tributário gerado com sucesso.');
+  }
+
+  @Post('simular')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Simula Simples × Presumido × Real para um cliente, sem IA e sem gravar nada' })
+  async simular(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Body() dto: SimularRegimesDto,
+  ): Promise<ControllerResponse<unknown>> {
+    const usuario = await this.usersService.findById(currentUser.id);
+    const { simulacao, avisosDados, receitaAnual, folhaAnual, tipoAtividade, documentosEmpresa } = await this.planoTributarioService.simular(usuario.companyId, dto);
+    return buildResponse({ simulacao, avisosDados, receitaAnual: receitaAnual ?? null, folhaAnual: folhaAnual ?? null, tipoAtividade, documentosEmpresa }, 'Simulação concluída.');
   }
 
   @Get()
