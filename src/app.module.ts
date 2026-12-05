@@ -18,6 +18,7 @@ import { ApuracaoModule } from './apuracao/apuracao.module';
 import { RecebimentosAntecipadosModule } from './recebimentos-antecipados/recebimentos-antecipados.module';
 import { ParametrosFiscaisModule } from './parametros-fiscais/parametros-fiscais.module';
 import { PreEmissaoModule } from './pre-emissao/pre-emissao.module';
+import { ParametrizacaoModule } from './parametrizacao/parametrizacao.module';
 import { PlanoTributarioModule } from './plano-tributario/plano-tributario.module';
 
 
@@ -42,6 +43,7 @@ import { PlanoTributarioModule } from './plano-tributario/plano-tributario.modul
     ParametrosFiscaisModule,
     RecebimentosAntecipadosModule,
     PreEmissaoModule,
+    ParametrizacaoModule,
   ],
   controllers: [AppController],
 })
