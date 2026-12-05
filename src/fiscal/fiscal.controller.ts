@@ -21,7 +21,7 @@ import { buildResponse } from '../common/utils/response.util';
 import { ControllerResponse } from '../common/interceptors/response-transform.interceptor';
 import { UsersService } from '../users/users.service';
 import { FiscalService } from './fiscal.service';
-import { fiscalXmlUploadOptions } from './config/fiscal-multer.config';
+import { fiscalCsvUploadOptions, fiscalXmlUploadOptions } from './config/fiscal-multer.config';
 import { FiscalDocumentResponseDto } from './dto/fiscal-document-response.dto';
 
 @ApiTags('Fiscal')
@@ -56,6 +56,25 @@ export class FiscalController {
         : 'Documento fiscal processado com sucesso.';
 
     return buildResponse(documentos as unknown as FiscalDocumentResponseDto[], mensagem);
+  }
+
+  @Post('upload-csv')
+  @UseInterceptors(FileInterceptor('arquivo', fiscalCsvUploadOptions))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Importa notas fiscais de um arquivo CSV (uma linha por item ou por nota)' })
+  @ApiResponse({ status: 201, description: 'Notas importadas. Linhas ignoradas vêm em "avisos".' })
+  @ApiResponse({ status: 400, description: 'Arquivo ausente ou CSV inválido.' })
+  async uploadCsv(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @UploadedFile() file: Express.Multer.File,
+  ): Promise<ControllerResponse<unknown>> {
+    if (!file) {
+      throw new BadRequestException('Nenhum arquivo CSV foi enviado. Utilize o campo "arquivo".');
+    }
+    const usuario = await this.usersService.findById(currentUser.id);
+    const resultado = await this.fiscalService.processarCsv(usuario.companyId, usuario.id, file);
+    const n = resultado.documentos.length;
+    return buildResponse(resultado, `${n} nota${n === 1 ? '' : 's'} importada${n === 1 ? '' : 's'} do CSV.`);
   }
 
   @Get()

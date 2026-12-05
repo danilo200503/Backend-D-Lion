@@ -32,3 +32,17 @@ export const fiscalXmlUploadOptions: MulterOptions = {
     callback(null, true);
   },
 };
+
+const EXTENSOES_CSV = ['.csv', '.txt'];
+
+export const fiscalCsvUploadOptions: MulterOptions = {
+  ...fiscalXmlUploadOptions,
+  fileFilter: (_req, file, callback) => {
+    const extensao = extname(file.originalname).toLowerCase();
+    if (!EXTENSOES_CSV.includes(extensao)) {
+      callback(new BadRequestException('Formato de arquivo inválido. Envie um arquivo CSV.'), false);
+      return;
+    }
+    callback(null, true);
+  },
+};
