@@ -7,6 +7,8 @@ import { CreateApuracaoDto } from './dto/create-apuracao.dto';
 import { RecebimentosAntecipadosService } from '../recebimentos-antecipados/recebimentos-antecipados.service';
 import { calcularAjusteRecebimentosAntecipados } from './utils/recebimentos-antecipados.util';
 import { ParametrosFiscaisService } from '../parametros-fiscais/parametros-fiscais.service';
+import { ParametrosApuracaoLucro, apurarLucro } from './utils/apuracao-lucro.util';
+import { paraJson } from '../tax-engine/utils/json.util';
 import { FaixaSimplesNacional, calcularSimplesNacional, resolverAnexoFatorR } from './utils/simples-nacional.util';
 
 @Injectable()
@@ -119,29 +121,71 @@ export class ApuracaoService {
   }
 
   private async calcularPresumidoOuReal(companyId: string, criadoPorId: string, dto: CreateApuracaoDto) {
-    if (dto.totalDebitos === undefined || dto.totalCreditos === undefined) {
-      throw new BadRequestException(
-        'Para Lucro Presumido ou Lucro Real, informe o total de débitos e o total de créditos do período.',
-      );
+    const regime = dto.regimeTributario as 'LUCRO_PRESUMIDO' | 'LUCRO_REAL';
+    const temDetalhe =
+      (regime === 'LUCRO_PRESUMIDO' && dto.receitasPorAtividade && Object.values(dto.receitasPorAtividade).some((v) => v > 0)) ||
+      (regime === 'LUCRO_REAL' && dto.lucroContabil !== undefined);
+
+    // Modo simplificado (compatível com o formulário antigo): só débitos e créditos totais.
+    if (!temDetalhe) {
+      if (dto.totalDebitos === undefined || dto.totalCreditos === undefined) {
+        throw new BadRequestException(
+          regime === 'LUCRO_PRESUMIDO'
+            ? 'Informe a receita bruta do trimestre por tipo de atividade (ou os totais de débitos e créditos).'
+            : 'Informe o lucro contábil do período (ou os totais de débitos e créditos).',
+        );
+      }
+      const valorApurado = Math.max(0, dto.totalDebitos - dto.totalCreditos);
+      return this.prisma.apuracao.create({
+        data: {
+          companyId, criadoPorId, clienteId: dto.clienteId, competencia: dto.competencia, regimeTributario: dto.regimeTributario,
+          receitaBrutaPeriodo: dto.receitaBrutaPeriodo, totalDebitos: dto.totalDebitos, totalCreditos: dto.totalCreditos, valorApurado,
+          detalhamento: { metodologia: 'Cálculo simplificado por débito e crédito (débitos informados menos créditos informados). Não substitui a apuração completa — valide com um contador.' },
+        },
+      });
     }
 
-    const valorApurado = Math.max(0, dto.totalDebitos - dto.totalCreditos);
+    const c = dto.competencia;
+    const [irpjCsll, presuncao, compensacao, pisCofins] = await Promise.all([
+      this.parametrosFiscais.obterVigente<ParametrosApuracaoLucro['irpjCsll']>('IRPJ_CSLL', c),
+      this.parametrosFiscais.obterVigente<ParametrosApuracaoLucro['presuncao']>('LUCRO_PRESUMIDO_PRESUNCAO', c),
+      this.parametrosFiscais.obterVigente<{ limitePercentual: number }>('LUCRO_REAL_COMPENSACAO', c),
+      this.parametrosFiscais.obterVigente<ParametrosApuracaoLucro['pisCofins']>('PIS_COFINS_REGIMES', c),
+    ]);
+    const n = (v: number | undefined): number => v ?? 0;
+    const resultado = apurarLucro(
+      {
+        regime, receitaBrutaMes: dto.receitaBrutaPeriodo, devolucoesCancelamentos: n(dto.devolucoesCancelamentos),
+        icmsDebitos: n(dto.icmsDebitos), icmsCreditos: n(dto.icmsCreditos), ipiDebitos: n(dto.ipiDebitos), ipiCreditos: n(dto.ipiCreditos),
+        issDevido: n(dto.issDevido), pisCreditos: n(dto.pisCreditos), cofinsCreditos: n(dto.cofinsCreditos),
+        retencaoIrrf: n(dto.retencaoIrrf), retencaoCsll: n(dto.retencaoCsll), retencaoPis: n(dto.retencaoPis), retencaoCofins: n(dto.retencaoCofins), retencaoIss: n(dto.retencaoIss),
+        receitasPorAtividade: dto.receitasPorAtividade ?? {}, outrosAcrescimos: n(dto.outrosAcrescimos),
+        modalidadeLucroReal: dto.modalidadeLucroReal ?? 'TRIMESTRAL', mesesAcumulados: n(dto.mesesAcumulados) || 3, lucroContabil: n(dto.lucroContabil),
+        adicoes: dto.adicoes ?? [], exclusoes: dto.exclusoes ?? [], prejuizoFiscalAnterior: n(dto.prejuizoFiscalAnterior),
+        baseNegativaCsllAnterior: n(dto.baseNegativaCsllAnterior), estimativaIrpjPaga: n(dto.estimativaIrpjPaga), estimativaCsllPaga: n(dto.estimativaCsllPaga),
+      },
+      { irpjCsll: irpjCsll.dados, presuncao: presuncao.dados, limiteCompensacaoPercentual: compensacao.dados.limitePercentual, pisCofins: pisCofins.dados },
+    );
+
+    const pendentes = [irpjCsll, presuncao, compensacao, pisCofins].filter((p) => p.statusConferencia !== 'CONFERIDO');
+    const alertas = [...resultado.alertas];
+    if (pendentes.length > 0) alertas.push('Há parâmetros fiscais usados neste cálculo ainda pendentes de conferência por contador.');
 
     return this.prisma.apuracao.create({
       data: {
-        companyId,
-        criadoPorId,
-        clienteId: dto.clienteId,
-        competencia: dto.competencia,
-        regimeTributario: dto.regimeTributario,
+        companyId, criadoPorId, clienteId: dto.clienteId, competencia: dto.competencia, regimeTributario: dto.regimeTributario,
         receitaBrutaPeriodo: dto.receitaBrutaPeriodo,
-        totalDebitos: dto.totalDebitos,
-        totalCreditos: dto.totalCreditos,
-        valorApurado,
-        detalhamento: {
-          metodologia:
-            'Cálculo simplificado por débito e crédito (débitos informados menos créditos informados). Não substitui a apuração completa de IRPJ/CSLL/PIS/COFINS/ICMS conforme a legislação vigente — use como ponto de partida e valide com um contador antes de recolher.',
-        },
+        totalDebitos: resultado.totalDebitos.toNumber(), totalCreditos: resultado.totalCreditos.toNumber(), valorApurado: resultado.valorApurado.toNumber(),
+        detalhamento: this.comoJson(
+          paraJson({
+            metodologia: regime === 'LUCRO_PRESUMIDO'
+              ? 'Lucro Presumido: IRPJ/CSLL sobre a presunção da receita do trimestre; PIS/COFINS cumulativos; ICMS, IPI e ISS conforme valores informados.'
+              : 'Lucro Real: e-LALUR/e-LACS com adições, exclusões e compensação limitada; PIS/COFINS não cumulativos; ICMS, IPI e ISS conforme valores informados.',
+            tributos: resultado.linhas, memoriaDeCalculoRenda: resultado.passos, alertas,
+            parametros: { irpjCsll: irpjCsll.dados, presuncao: presuncao.dados, compensacao: compensacao.dados, pisCofins: pisCofins.dados, fontes: [irpjCsll.fonte, presuncao.fonte, compensacao.fonte, pisCofins.fonte] },
+            renda: resultado.renda,
+          }),
+        ),
       },
     });
   }
