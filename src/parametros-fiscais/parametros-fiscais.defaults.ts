@@ -46,4 +46,37 @@ export const PARAMETROS_PADRAO: ParametroPadrao[] = [
     fonte: 'LC 123/2006, art. 18, §5º-J a §5º-M (conferir no texto oficial)',
     dados: { limiar: LIMIAR_FATOR_R },
   },
+  {
+    chave: 'IRPJ_CSLL',
+    vigenciaInicio: '2000-01-01',
+    fonte: 'Lei 9.249/1995, arts. 3º e 20 (IRPJ 15%, adicional 10% acima de R$ 60.000/trimestre; CSLL 9%) — conferir no texto oficial',
+    dados: { irpjAliquota: 15, irpjAdicionalAliquota: 10, irpjAdicionalLimiteTrimestral: 60000, csllAliquota: 9 },
+  },
+  {
+    chave: 'LUCRO_PRESUMIDO_PRESUNCAO',
+    vigenciaInicio: '2000-01-01',
+    fonte: 'Lei 9.249/1995, arts. 15 e 20 (percentuais de presunção, em % da receita bruta) — conferir no texto oficial',
+    dados: {
+      atividades: {
+        COMERCIO_INDUSTRIA: { irpj: 8, csll: 12 },
+        SERVICOS_HOSPITALARES: { irpj: 8, csll: 12 },
+        TRANSPORTE_CARGAS: { irpj: 8, csll: 12 },
+        TRANSPORTE_PASSAGEIROS: { irpj: 16, csll: 12 },
+        REVENDA_COMBUSTIVEIS: { irpj: 1.6, csll: 12 },
+        SERVICOS_GERAIS: { irpj: 32, csll: 32 },
+      },
+    },
+  },
+  {
+    chave: 'LUCRO_REAL_COMPENSACAO',
+    vigenciaInicio: '2000-01-01',
+    fonte: 'Lei 9.065/1995, art. 15 (trava de 30% na compensação de prejuízo fiscal e base negativa de CSLL) — conferir no texto oficial',
+    dados: { limitePercentual: 30 },
+  },
+  {
+    chave: 'PIS_COFINS_REGIMES',
+    vigenciaInicio: '2003-01-01',
+    fonte: 'Leis 9.718/1998 (cumulativo) e 10.637/2002 e 10.833/2003 (não cumulativo) — conferir no texto oficial',
+    dados: { cumulativo: { pis: 0.65, cofins: 3 }, naoCumulativo: { pis: 1.65, cofins: 7.6 } },
+  },
 ];
